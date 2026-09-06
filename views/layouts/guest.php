@@ -28,9 +28,10 @@
     </script>
     <link rel="stylesheet" href="<?= e(asset('app.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset('vendor/fontawesome/css/all.min.css')) ?>">
+    <link rel="stylesheet" href="<?= e(asset('telecampaign-theme.css')) ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <?php
 $systemSettings = system_settings_map();
@@ -41,7 +42,7 @@ $supportExtra = trim((string) ($systemSettings['support_contact_extra'] ?? ''));
 $supportHref = support_contact_href($supportValue);
 $hasFooterMeta = $footerText !== '' || $supportName !== '' || $supportValue !== '' || $supportExtra !== '';
 ?>
-<body>
+<body class="tc-theme tc-guest-theme">
     <div class="ambient-canvas" aria-hidden="true">
         <span class="ambient-blob ambient-blob-primary"></span>
         <span class="ambient-blob ambient-blob-secondary"></span>

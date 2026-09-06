@@ -1,0 +1,15 @@
+{
+  "name": "tele-sender-frontend",
+  "private": true,
+  "scripts": {
+    "build:editor": "esbuild resources/js/telegram-template-editor.js --bundle --format=iife --target=es2020 --minify --outfile=public/assets/telegram-template-editor.js"
+  },
+  "dependencies": {
+    "@tiptap/core": "3.31.3",
+    "@tiptap/extension-placeholder": "3.31.3",
+    "@tiptap/starter-kit": "3.31.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.9"
+  }
+}

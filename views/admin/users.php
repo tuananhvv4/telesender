@@ -31,19 +31,16 @@ $remainingLabel = static function (array $user): string {
     return (int) $days . ' ngày';
 };
 ?>
-<section class="stack">
-    <div class="topbar">
-        <div>
-            <h1 class="page-title">Quản lý admin con</h1>
-            <p class="page-subtitle">Super admin có thể tạo admin mới, khóa/mở khóa thủ công và theo dõi nhanh toàn bộ dữ liệu vận hành của từng admin.</p>
-        </div>
-        <div class="inline-actions">
+<section class="stack page-shell page-admin-users">
+    <header class="tc-page-intro tc-page-intro-compact">
+        <div class="tc-page-intro-copy"><div class="tc-eyebrow"><span></span>Quản trị workspace</div><h1>Quản lý admin con</h1><p>Tạo, khóa và theo dõi dữ liệu vận hành của từng admin.</p></div>
+        <div class="tc-page-actions">
             <button class="button primary" type="button" id="open_admin_create">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 Tạo admin con
             </button>
         </div>
-    </div>
+    </header>
 
     <div data-live-region="admin-users-shell">
     <section class="grid grid-4">
@@ -79,7 +76,7 @@ $remainingLabel = static function (array $user): string {
         </article>
     </section>
 
-    <section class="panel listing-panel">
+    <section class="panel listing-panel tc-list-panel">
         <div class="panel-header">
             <h2 class="panel-title">Danh sách admin con</h2>
             <form class="toolbar-form" method="get" action="<?= e(url('/admin/users')) ?>">

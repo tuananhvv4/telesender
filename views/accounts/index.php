@@ -1,20 +1,72 @@
-<section class="stack">
-    <div class="topbar">
-        <h1 class="page-title">Tài khoản Telegram</h1>
-        <div class="inline-actions">
+<section class="stack page-shell page-accounts">
+    <header class="tc-page-intro tc-page-intro-compact">
+        <div class="tc-page-intro-copy">
+            <div class="tc-eyebrow"><span></span>Kết nối Telegram</div>
+            <h1>Tài khoản Telegram</h1>
+            <p>Quản lý phiên đăng nhập, trạng thái kết nối và giới hạn gửi của từng tài khoản.</p>
+        </div>
+        <div class="tc-page-actions">
             <button class="button primary" type="button" id="open_account_create">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 Tạo tài khoản
             </button>
         </div>
-    </div>
+    </header>
 
-    <section class="panel listing-panel" data-live-region="accounts-panel">
+    <section class="panel listing-panel tc-list-panel" data-live-region="accounts-panel">
         <div class="panel-header">
-            <h2 class="panel-title">Danh sách tài khoản</h2>
+            <div><div class="tc-section-eyebrow">Accounts</div><h2 class="panel-title">Danh sách tài khoản</h2><p class="panel-copy">Tình trạng kết nối và hoạt động Telegram trong workspace.</p></div>
         </div>
         <div class="panel-body table-wrap listing-body">
-            <table class="data-table responsive-data-table">
+            <div class="tc-account-list">
+                <?php foreach ($accounts as $account): ?>
+                    <?php
+                    $status = (string) $account['session_status'];
+                    $isActive = (int) ($account['is_active'] ?? 1) === 1;
+                    $badgeClass = match ($status) { 'active' => 'success', 'password_required' => 'warning', 'code_sent' => 'info', default => 'warning' };
+                    $statusLabel = match ($status) { 'active' => 'Đã kết nối', 'password_required' => 'Cần mật khẩu 2FA', 'code_sent' => 'Đã gửi OTP', 'draft' => 'Chưa kết nối', default => ucfirst(str_replace('_', ' ', $status)) };
+                    $safety = (array) ($account['safety'] ?? []);
+                    $safetyMode = (string) ($safety['mode'] ?? 'safe');
+                    $safetyBadge = match ($safetyMode) { 'risk_accepted' => 'danger', 'elevated' => 'warning', default => 'success' };
+                    ?>
+                    <article class="tc-account-card">
+                        <div class="tc-account-identity">
+                            <span class="tc-record-icon telegram"><i class="fa-brands fa-telegram" aria-hidden="true"></i></span>
+                            <div class="tc-record-main">
+                                <div class="tc-record-title-line"><strong><?= e($account['name']) ?></strong><span class="badge <?= e($badgeClass) ?>"><?= e($statusLabel) ?></span></div>
+                                <div class="small muted"><?= e($account['tg_username'] ?: $account['session_name']) ?> · <span class="mono"><?= e($account['phone_number']) ?></span></div>
+                            </div>
+                        </div>
+                        <div class="tc-account-stats">
+                            <div><span>Nhóm</span><strong><?= e((string) $account['groups_count']) ?></strong></div>
+                            <div><span>Lịch gửi</span><strong><?= e((string) $account['schedules_count']) ?></strong></div>
+                            <div><span>Chế độ</span><strong><span class="badge <?= e($safetyBadge) ?>"><?= e((string) ($safety['mode_label'] ?? 'An toàn')) ?></span></strong></div>
+                        </div>
+                        <div class="tc-account-safety">
+                            <div class="small muted">1 giờ: <?= e((string) ($safety['hourly_count'] ?? 0)) ?><?= $safety['hourly_limit'] !== null ? ' / ' . e((string) $safety['hourly_limit']) : ' / Không giới hạn' ?> · 24 giờ: <?= e((string) ($safety['daily_count'] ?? 0)) ?><?= $safety['daily_limit'] !== null ? ' / ' . e((string) $safety['daily_limit']) : ' / Không giới hạn' ?></div>
+                            <div class="small muted">Khoảng cách tối thiểu: <?= e((string) ($safety['min_gap_minutes'] ?? 8)) ?> phút</div>
+                            <?php if (!empty($safety['circuit_breaker_active'])): ?><div class="small tc-danger-text"><?= e((string) ($safety['circuit_breaker_reason'] ?? 'Telegram đang giới hạn account.')) ?></div><?php endif; ?>
+                        </div>
+                        <div class="tc-account-actions">
+                            <?php if ($status === 'active'): ?>
+                                <form method="post" action="<?= e(url('/accounts/toggle-active')) ?>" data-ajax-form data-ajax-refresh="accounts-panel"><?= csrf_field() ?><input type="hidden" name="account_id" value="<?= e((string) $account['id']) ?>"><button class="button <?= $isActive ? 'danger' : 'accent' ?>" type="submit"><?= $isActive ? 'Tạm dừng' : 'Bật lại' ?></button></form>
+                            <?php elseif ($status === 'code_sent'): ?>
+                                <form class="tc-inline-auth" method="post" action="<?= e(url('/accounts/verify-code')) ?>" data-ajax-form data-ajax-refresh="accounts-panel"><?= csrf_field() ?><input type="hidden" name="account_id" value="<?= e((string) $account['id']) ?>"><div class="form-feedback" data-form-feedback hidden></div><input class="input" type="text" name="code" placeholder="Nhập mã OTP" required><button class="button accent" type="submit">Xác thực</button></form>
+                                <form method="post" action="<?= e(url('/accounts/send-code')) ?>" data-ajax-form data-ajax-refresh="accounts-panel"><?= csrf_field() ?><input type="hidden" name="account_id" value="<?= e((string) $account['id']) ?>"><button class="button secondary" type="submit">Gửi lại OTP</button></form>
+                            <?php elseif ($status === 'password_required'): ?>
+                                <form class="tc-inline-auth" method="post" action="<?= e(url('/accounts/verify-password')) ?>" data-ajax-form data-ajax-refresh="accounts-panel"><?= csrf_field() ?><input type="hidden" name="account_id" value="<?= e((string) $account['id']) ?>"><div class="form-feedback" data-form-feedback hidden></div><input class="input" type="password" name="password" placeholder="Mật khẩu 2FA" required><button class="button accent" type="submit">Xác thực</button></form>
+                            <?php else: ?>
+                                <form method="post" action="<?= e(url('/accounts/send-code')) ?>" data-ajax-form data-ajax-refresh="accounts-panel"><?= csrf_field() ?><input type="hidden" name="account_id" value="<?= e((string) $account['id']) ?>"><button class="button primary" type="submit">Gửi mã OTP</button></form>
+                            <?php endif; ?>
+                            <?php if (!empty($canOverrideSafety)): ?>
+                                <button class="tc-icon-button" type="button" title="Điều chỉnh chế độ" aria-label="Điều chỉnh chế độ" data-safety-mode-edit data-account-id="<?= e((string) $account['id']) ?>" data-account-name="<?= e((string) $account['name']) ?>" data-current-mode="<?= e($safetyMode) ?>" data-hourly-count="<?= e((string) ($safety['hourly_count'] ?? 0)) ?>" data-daily-count="<?= e((string) ($safety['daily_count'] ?? 0)) ?>" data-mode-policies="<?= e((string) json_encode($safety['mode_policies'] ?? [], JSON_UNESCAPED_UNICODE)) ?>"><i class="fa-solid fa-sliders" aria-hidden="true"></i></button>
+                            <?php endif; ?>
+                        </div>
+                    </article>
+                <?php endforeach; ?>
+                <?php if ($accounts === []): ?><div class="tc-empty-state muted">Chưa có tài khoản nào.</div><?php endif; ?>
+            </div>
+            <table class="data-table responsive-data-table tc-account-legacy-table" aria-hidden="true">
 	                <thead>
 	                    <tr>
 	                        <th>Tài khoản</th>

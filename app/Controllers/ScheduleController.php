@@ -60,18 +60,31 @@ class ScheduleController extends Controller
         $defaultTimezone = (string) config('app.timezone', 'Asia/Ho_Chi_Minh');
 
         foreach ($schedules as $schedule) {
-            $scheduleAnalyses[(int) $schedule['id']] = $scheduler->analyzeScheduleRisk(
-                (string) $schedule['cron_expression'],
-                (string) $schedule['timezone'],
-                max(1, (int) ($schedule['group_count'] ?? 1)),
-                $schedule
-            );
-            $scheduleSummaries[(int) $schedule['id']] = $builder->summaryFromSchedule($schedule);
+            $isOneTime = (string) ($schedule['delivery_mode'] ?? 'recurring') === 'once';
+            $scheduleAnalyses[(int) $schedule['id']] = $isOneTime
+                ? [
+                    'risk' => 'safe',
+                    'message' => 'Lượt gửi một lần vẫn tuân thủ quota, cooldown và circuit breaker của account.',
+                    'runs_per_day' => (string) ($schedule['status'] ?? '') === 'completed' ? 0 : max(1, (int) ($schedule['group_count'] ?? 1)),
+                    'min_gap_minutes' => null,
+                ]
+                : $scheduler->analyzeScheduleRisk(
+                    (string) $schedule['cron_expression'],
+                    (string) $schedule['timezone'],
+                    max(1, (int) ($schedule['group_count'] ?? 1)),
+                    $schedule
+                );
+            $scheduleSummaries[(int) $schedule['id']] = $isOneTime
+                ? 'Gửi một lần theo thời điểm đã chọn'
+                : $builder->summaryFromSchedule($schedule);
             $scheduleManualGuards[(int) $schedule['id']] = $scheduler->explainManualDispatchGuard($schedule);
             $scheduleFormStates[(int) $schedule['id']] = $builder->formDataFromSchedule($schedule, $defaultTimezone);
         }
 
         foreach ($allSchedules as $schedule) {
+            if ((string) ($schedule['delivery_mode'] ?? 'recurring') === 'once') {
+                continue;
+            }
             $accountId = (int) ($schedule['telegram_account_id'] ?? 0);
 
             if ($accountId > 0) {
@@ -99,6 +112,7 @@ class ScheduleController extends Controller
             'groups' => array_values(array_filter(
                 $this->groups->listForUser($userId),
                 static fn (array $group): bool => (bool) ($group['is_active'] ?? false)
+                    && (bool) ($group['can_post'] ?? true)
             )),
             'templates' => $this->templates->listForUser($userId),
             'searchQuery' => $searchQuery,
@@ -160,7 +174,10 @@ class ScheduleController extends Controller
     {
         $user = auth()->user() ?? [];
         $limit = auth()->access()->scheduleLimit($user);
-        $currentCount = $this->schedules->count('user_id = :user_id', ['user_id' => (int) auth()->id()]);
+        $currentCount = $this->schedules->count(
+            'user_id = :user_id AND status <> :completed',
+            ['user_id' => (int) auth()->id(), 'completed' => 'completed']
+        );
 
         if (auth()->access()->limitReached($limit, $currentCount)) {
             $this->redirectWith(
@@ -433,13 +450,23 @@ class ScheduleController extends Controller
                 $this->redirectWith('/schedules', error: 'Nhóm "' . (string) $group['title'] . '" đang tạm dừng. Hãy kích hoạt nhóm trước khi thêm vào lịch.');
             }
 
+
+            if (!(bool) ($group['can_post'] ?? true)) {
+                $this->redirectWith('/schedules', error: 'Nhóm "' . (string) $group['title'] . '" hiện không có quyền đăng. Hãy đồng bộ quyền trước khi thêm vào lịch.');
+            }
+
             if ((int) ($group['telegram_account_id'] ?? 0) !== $accountId) {
                 $this->redirectWith('/schedules', error: 'Tất cả group phải thuộc đúng Telegram account đã chọn.');
             }
         }
 
-        if ($this->templates->findForUser($templateId, $userId) === null) {
+        $template = $this->templates->findForUser($templateId, $userId);
+        if ($template === null) {
             abort404();
+        }
+
+        if (!$this->templateMatchesAccount($template, $accountId)) {
+            $this->redirectWith('/schedules', error: 'Mẫu Saved Messages phải được gửi bằng đúng Telegram account nguồn.');
         }
 
         if ($timezone === '') {
@@ -475,6 +502,12 @@ class ScheduleController extends Controller
             'schedule_type' => $built['schedule_type'],
             'schedule_config_json' => $built['schedule_config_json'],
         ];
+    }
+
+    private function templateMatchesAccount(array $template, int $accountId): bool
+    {
+        return ($template['mode'] ?? 'text') !== 'forward'
+            || (int) ($template['source_account_id'] ?? 0) === $accountId;
     }
 
     private function scheduleIsDispatching(array $schedule): bool

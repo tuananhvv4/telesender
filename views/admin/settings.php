@@ -9,13 +9,8 @@ $supportExtra = trim((string) ($settingsMap['support_contact_extra'] ?? ''));
 $supportHref = support_contact_href($supportValue);
 $footerText = trim((string) ($settingsMap['footer_text'] ?? ''));
 ?>
-<section class="stack">
-    <div class="topbar">
-        <div>
-            <h1 class="page-title">Cấu hình hệ thống</h1>
-            <p class="page-subtitle">Thiết lập nội dung chung và chính sách an toàn gửi Telegram trên toàn hệ thống.</p>
-        </div>
-    </div>
+<section class="stack page-shell page-admin-settings">
+    <header class="tc-page-intro tc-page-intro-compact"><div class="tc-page-intro-copy"><div class="tc-eyebrow"><span></span>System settings</div><h1>Cấu hình hệ thống</h1><p>Thiết lập nội dung chung và chính sách an toàn gửi Telegram trên toàn hệ thống.</p></div></header>
 
     <div class="admin-shell">
         <div class="admin-main">

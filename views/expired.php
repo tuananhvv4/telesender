@@ -9,7 +9,7 @@ $supportValue = trim((string) ($settings['support_contact_value'] ?? ''));
 $supportExtra = trim((string) ($settings['support_contact_extra'] ?? ''));
 $supportHref = support_contact_href($supportValue);
 ?>
-<section class="stack expired-screen">
+<section class="stack expired-screen page-shell page-expired">
     <div>
         <span class="badge danger">Truy cập tạm khóa</span>
         <h1 class="auth-heading" style="margin-top: 16px;"><?= e((string) ($settings['expired_notice_title'] ?? 'Gói sử dụng đã hết hạn')) ?></h1>

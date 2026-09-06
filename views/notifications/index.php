@@ -1,24 +1,22 @@
-<section class="stack">
-    <div class="topbar">
-        <div>
-            <h1 class="page-title">Thông báo</h1>
-            <p class="page-subtitle">Cảnh báo Telegram, circuit breaker và các sự kiện an toàn cần chú ý.</p>
-        </div>
+<section class="stack page-shell page-notifications">
+    <header class="tc-page-intro tc-page-intro-compact">
+        <div class="tc-page-intro-copy"><div class="tc-eyebrow"><span></span>Trung tâm cảnh báo</div><h1>Thông báo</h1><p>Cảnh báo Telegram, circuit breaker và các sự kiện an toàn cần chú ý.</p></div>
         <form method="post" action="<?= e(url('/notifications/read-all')) ?>" data-ajax-form>
             <?= csrf_field() ?>
             <button class="button secondary" type="submit">Đánh dấu tất cả đã đọc</button>
         </form>
-    </div>
+    </header>
 
-    <section class="card">
-        <div class="list">
+    <section class="panel tc-list-panel">
+        <div class="panel-header"><div><div class="tc-section-eyebrow">Notifications</div><h2 class="panel-title">Thông báo gần đây</h2></div></div>
+        <div class="list tc-notification-list">
             <?php foreach ($notifications as $notification): ?>
                 <?php
                 $severity = (string) ($notification['severity'] ?? 'warning');
                 $badge = $severity === 'critical' ? 'danger' : ($severity === 'info' ? 'info' : 'warning');
                 $isUnread = empty($notification['read_at']);
                 ?>
-                <div class="list-item" style="<?= $isUnread ? 'border-color:rgba(245,158,11,.55);' : '' ?>">
+                <article class="list-item tc-notification-row <?= $isUnread ? 'is-unread' : '' ?>">
                     <div class="builder-block-head">
                         <div>
                             <span class="badge <?= e($badge) ?>"><?= e($severity === 'critical' ? 'Khẩn cấp' : 'Cảnh báo') ?></span>
@@ -38,7 +36,7 @@
                             <button class="button secondary sm" type="submit">Đánh dấu đã đọc</button>
                         </form>
                     <?php endif; ?>
-                </div>
+                </article>
             <?php endforeach; ?>
             <?php if ($notifications === []): ?><div class="muted">Chưa có thông báo.</div><?php endif; ?>
         </div>

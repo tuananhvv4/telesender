@@ -1,3 +1,4 @@
+<div class="page-shell page-admin-inbox">
 <section class="page-header inbox-page-header">
     <div>
         <span class="eyebrow">Super admin</span>
@@ -121,3 +122,4 @@
 </section>
 
 <script src="<?= e(asset('admin-inbox.js')) ?>" defer></script>
+</div>

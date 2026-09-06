@@ -57,7 +57,11 @@ class DashboardController extends Controller
                 'schedules' => $schedules->count('user_id = :user_id', ['user_id' => $userId]),
             ],
             'recentLogs' => $logs->recentForUser($userId, 8),
-            'nextSchedules' => $schedules->listForUser($userId),
+            'nextSchedules' => array_values(array_filter(
+                $schedules->listForUser($userId),
+                static fn (array $schedule): bool => (string) ($schedule['status'] ?? '') === 'active'
+                    && !empty($schedule['next_run_at'])
+            )),
         ]));
     }
 

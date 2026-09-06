@@ -1,11 +1,14 @@
 /.env
 /vendor
+/node_modules
 /storage/logs/*
 /storage/sessions/*
 /storage/telegram/*
 /storage/cache/*
 /storage/custom-emojis/*
 /public/MadelineProto.log
+/MadelineProto.log
+/tests/MadelineProto.log
 !/storage/logs/.gitkeep
 !/storage/sessions/.gitkeep
 !/storage/telegram/.gitkeep

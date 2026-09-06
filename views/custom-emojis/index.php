@@ -22,13 +22,10 @@ foreach ($customEmojis as $emoji) {
     ];
 }
 ?>
-<section class="stack">
-    <div class="topbar">
-        <div>
-            <h1 class="page-title">Telegram Premium Emoji</h1>
-            <h5 class="page-subtitle">Chỉ áp dụng cho tài khoản Telegram có Premium.</h5>
-        </div>
-        <div class="inline-actions">
+<section class="stack page-shell page-emojis">
+    <header class="tc-page-intro tc-page-intro-compact">
+        <div class="tc-page-intro-copy"><div class="tc-eyebrow"><span></span>Thư viện biểu cảm</div><h1>Telegram Premium Emoji</h1><p>Quản lý emoji dùng trong mẫu tin; chỉ áp dụng cho tài khoản Telegram Premium.</p></div>
+        <div class="tc-page-actions">
             <button class="button primary" type="button" id="open_custom_emoji_create">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 Thêm emoji
@@ -38,7 +35,7 @@ foreach ($customEmojis as $emoji) {
                 Import nhanh
             </button>
         </div>
-    </div>
+    </header>
 
     <div data-live-region="custom-emojis-shell">
     <script type="application/json" data-emoji-records><?= json_encode($emojiRecords, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
@@ -67,9 +64,10 @@ foreach ($customEmojis as $emoji) {
         <?php endif; ?>
     </section>
 
-    <section class="panel listing-panel">
+    <section class="panel listing-panel tc-list-panel">
         <div class="panel-header">
             <div>
+                <div class="tc-section-eyebrow">Premium Emoji</div>
                 <h2 class="panel-title">Thư viện riêng của tôi</h2>
                 <p class="panel-copy">Emoji trong thư viện này được phép sửa, bật/tắt hoặc xoá như bình thường.</p>
             </div>

@@ -1,12 +1,7 @@
-<section class="stack">
-    <div class="topbar">
-        <div>
-            <h1 class="page-title">Giám sát an toàn</h1>
-            <p class="page-subtitle">Theo dõi mức sử dụng, circuit breaker và chế độ gửi của mọi Telegram account.</p>
-        </div>
-    </div>
+<section class="stack page-shell page-admin-safety">
+    <header class="tc-page-intro tc-page-intro-compact"><div class="tc-page-intro-copy"><div class="tc-eyebrow"><span></span>Safety monitor</div><h1>Giám sát an toàn</h1><p>Theo dõi mức sử dụng, circuit breaker và chế độ gửi của mọi Telegram account.</p></div></header>
 
-    <section class="panel listing-panel">
+    <section class="panel listing-panel tc-list-panel">
         <div class="panel-header">
             <form class="toolbar-form" method="get" action="<?= e(url('/admin/safety')) ?>">
                 <div class="toolbar-search">

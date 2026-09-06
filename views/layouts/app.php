@@ -28,9 +28,10 @@
     </script>
     <link rel="stylesheet" href="<?= e(asset('app.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset('vendor/fontawesome/css/all.min.css')) ?>">
+    <link rel="stylesheet" href="<?= e(asset('telecampaign-theme.css')) ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <?php
 $currentUser = auth()->user() ?? [];
@@ -70,7 +71,7 @@ if ($isSuperAdmin) {
     $subscriptionBadgeText = 'Còn ' . $daysRemaining . ' ngày sử dụng';
 }
 ?>
-<body class="app-layout">
+<body class="app-layout tc-theme" data-quick-send-bootstrap="<?= e(url('/quick-send/bootstrap')) ?>" data-saved-messages-url="<?= e(url('/accounts/saved-messages')) ?>">
     <div class="ambient-canvas" aria-hidden="true">
         <span class="ambient-blob ambient-blob-primary"></span>
         <span class="ambient-blob ambient-blob-secondary"></span>
@@ -78,6 +79,8 @@ if ($isSuperAdmin) {
         <span class="ambient-grid"></span>
         <span class="ambient-noise"></span>
     </div>
+
+    <?php require base_path('views/partials/quick-send.php'); ?>
     <div class="shell">
         <button class="sidebar-overlay" type="button" data-sidebar-close aria-label="Đóng menu"></button>
 
@@ -316,11 +319,11 @@ if ($isSuperAdmin) {
     </div>
 
     <script src="<?= e(asset('theme.js')) ?>" defer></script>
+    <script src="<?= e(asset('quick-send.js')) ?>" defer></script>
     <script>
     (function () {
         const body = document.body;
-        const desktopBreakpoint = window.matchMedia('(min-width: 1081px)');
-        const sidebarStateKey = 'tele_sender_sidebar_collapsed';
+        const desktopBreakpoint = window.matchMedia('(min-width: 1181px)');
         const toggles = document.querySelectorAll('[data-sidebar-toggle]');
         const closers = document.querySelectorAll('[data-sidebar-close]');
 
@@ -336,16 +339,7 @@ if ($isSuperAdmin) {
         }
 
         function applyStoredDesktopState() {
-            if (!isDesktop()) {
-                body.classList.remove('sidebar-collapsed');
-                return;
-            }
-
-            if (localStorage.getItem(sidebarStateKey) === '1') {
-                body.classList.add('sidebar-collapsed');
-            } else {
-                body.classList.remove('sidebar-collapsed');
-            }
+            body.classList.remove('sidebar-collapsed');
         }
 
         function closeMobileSidebar() {
@@ -360,8 +354,6 @@ if ($isSuperAdmin) {
 
         function toggleSidebar() {
             if (isDesktop()) {
-                body.classList.toggle('sidebar-collapsed');
-                localStorage.setItem(sidebarStateKey, body.classList.contains('sidebar-collapsed') ? '1' : '0');
                 return;
             }
 
@@ -1183,6 +1175,8 @@ if ($isSuperAdmin) {
             } else if (typeof options.content === 'string') {
                 modalBody.innerHTML = options.content;
             }
+
+            modalBody.scrollTop = 0;
 
             activeOnClose = typeof options.onClose === 'function' ? options.onClose : null;
 

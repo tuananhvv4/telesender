@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 $groupRecords = [];
+$groupTotal = count($groups);
+$groupActive = count(array_filter($groups, static fn (array $group): bool => (int) ($group['is_active'] ?? 1) === 1));
+$groupAllowed = count(array_filter($groups, static fn (array $group): bool => (bool) ($group['can_post'] ?? true)));
 
 foreach ($groups as $group) {
     $groupRecords[(int) $group['id']] = [
@@ -14,13 +17,20 @@ foreach ($groups as $group) {
         'topic_title' => (string) ($group['topic_title'] ?? ''),
         'notes' => (string) ($group['notes'] ?? ''),
         'is_active' => (int) ($group['is_active'] ?? 1),
+        'can_post' => (int) ($group['can_post'] ?? 1),
+        'permission_status' => (string) ($group['permission_status'] ?? 'unknown'),
+        'permission_reason' => (string) ($group['permission_reason'] ?? ''),
     ];
 }
 ?>
-<section class="stack">
-    <div class="topbar">
-        <h1 class="page-title">Nhóm Telegram</h1>
-        <div class="inline-actions">
+<section class="stack page-shell page-groups">
+    <header class="tc-page-intro tc-page-intro-compact">
+        <div class="tc-page-intro-copy">
+            <div class="tc-eyebrow"><span></span>Quản lý đích gửi</div>
+            <h1>Nhóm Telegram</h1>
+            <p>Chọn đúng nhóm, topic và theo dõi quyền đăng trước khi chiến dịch bắt đầu.</p>
+        </div>
+        <div class="tc-page-actions">
             <button class="button primary" type="button" id="open_group_create">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 Tạo nhóm mới
@@ -29,15 +39,45 @@ foreach ($groups as $group) {
                 <i class="fa-solid fa-table-cells-large" aria-hidden="true"></i>
                 Import nhanh nhiều nhóm
             </button>
+            <?php if ($accounts !== []): ?>
+                <form class="inline-actions" method="post" action="<?= e(url('/groups/sync-permissions')) ?>" data-ajax-form data-ajax-refresh="groups-panel">
+                    <?= csrf_field() ?>
+                    <select class="select" name="telegram_account_id" required aria-label="Account cần kiểm tra quyền">
+                        <?php foreach ($accounts as $account): ?>
+                            <option value="<?= e((string) $account['id']) ?>"><?= e((string) $account['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button class="button secondary" type="submit" data-loading-text="Đang kiểm tra...">
+                        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+                        Đồng bộ quyền đăng
+                    </button>
+                </form>
+            <?php endif; ?>
         </div>
+    </header>
+
+    <div class="tc-metric-grid tc-metric-grid-3">
+        <article class="tc-metric-card">
+            <span class="tc-metric-icon blue"><i class="fa-solid fa-users" aria-hidden="true"></i></span>
+            <div><strong><?= e((string) $groupTotal) ?></strong><span>Tổng số nhóm</span></div>
+        </article>
+        <article class="tc-metric-card">
+            <span class="tc-metric-icon green"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>
+            <div><strong><?= e((string) $groupActive) ?></strong><span>Nhóm đang bật</span></div>
+        </article>
+        <article class="tc-metric-card">
+            <span class="tc-metric-icon amber"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span>
+            <div><strong><?= e((string) $groupAllowed) ?></strong><span>Có quyền đăng</span></div>
+        </article>
     </div>
 
-    <section class="panel group-library-panel listing-panel" data-live-region="groups-panel">
+    <section class="panel group-library-panel listing-panel tc-list-panel" data-live-region="groups-panel">
         <script type="application/json" data-group-records><?= json_encode($groupRecords, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
         <div class="panel-header">
             <div>
-                <h2 class="panel-title">Danh sách nhóm</h2>
-                <p class="panel-copy">Lọc theo tài khoản, trạng thái hoặc từ khóa để quản lý danh sách nhóm lớn dễ hơn.</p>
+                <div class="tc-section-eyebrow">Thư viện nhóm</div>
+                <h2 class="panel-title">Danh sách đích gửi</h2>
+                <p class="panel-copy">Tìm kiếm và kiểm tra trạng thái từng nhóm đã lưu.</p>
             </div>
 
             <form class="toolbar-form" method="get" action="<?= e(url('/groups')) ?>">
@@ -58,6 +98,8 @@ foreach ($groups as $group) {
                         <option value="">Mọi trạng thái</option>
                         <option value="active" <?= ($selectedStatus ?? '') === 'active' ? 'selected' : '' ?>>Đang bật</option>
                         <option value="inactive" <?= ($selectedStatus ?? '') === 'inactive' ? 'selected' : '' ?>>Tạm tắt</option>
+                        <option value="allowed" <?= ($selectedStatus ?? '') === 'allowed' ? 'selected' : '' ?>>Có quyền đăng</option>
+                        <option value="blocked" <?= ($selectedStatus ?? '') === 'blocked' ? 'selected' : '' ?>>Bị chặn đăng</option>
                     </select>
 
                     <input class="input" type="text" name="q" value="<?= e($searchQuery ?? '') ?>" placeholder="Tìm theo tên nhóm, peer ID, topic, ghi chú hoặc tài khoản...">
@@ -70,10 +112,17 @@ foreach ($groups as $group) {
         </div>
         <div class="panel-body groups-feed listing-body">
             <?php foreach ($groups as $group): ?>
-                <article class="group-card">
+                <article class="group-card tc-record-card">
                     <div class="group-card-head">
-                        <div class="group-card-title">
-                            <strong><?= e($group['title']) ?></strong>
+                        <span class="tc-record-icon"><i class="fa-solid fa-comments" aria-hidden="true"></i></span>
+                        <div class="group-card-title tc-record-main">
+                            <div class="tc-record-title-line">
+                                <strong><?= e($group['title']) ?></strong>
+                                <span class="badge <?= (bool) ($group['can_post'] ?? true) ? 'success' : 'danger' ?>">
+                                    <?= (bool) ($group['can_post'] ?? true) ? 'Có quyền đăng' : 'Không thể đăng' ?>
+                                </span>
+                            </div>
+                            <div class="small muted"><?= e($group['account_name']) ?> · <?= e($group['peer_identifier']) ?></div>
                             <?php if (!empty($group['notes'])): ?>
                                 <div class="small muted"><?= e($group['notes']) ?></div>
                             <?php endif; ?>
@@ -83,8 +132,15 @@ foreach ($groups as $group) {
 
                     <div class="group-meta-grid">
                         <div class="group-meta-card">
-                            <span class="group-meta-label">Tài khoản</span>
-                            <strong><?= e($group['account_name']) ?></strong>
+                            <span class="group-meta-label">Trạng thái quyền</span>
+                            <strong><?= e((string) ($group['permission_status'] ?? 'unknown')) ?></strong>
+                        </div>
+                        <div class="group-meta-card">
+                            <span class="group-meta-label">Kiểm tra gần nhất</span>
+                            <?php if (!empty($group['permission_reason'])): ?>
+                                <div class="small muted"><?= e((string) $group['permission_reason']) ?></div>
+                            <?php endif; ?>
+                            <strong><?= !empty($group['permission_checked_at']) ? e(fmt_datetime((string) $group['permission_checked_at'])) : 'Chưa kiểm tra' ?></strong>
                         </div>
                         <div class="group-meta-card">
                             <span class="group-meta-label">Peer / ID nhóm</span>
@@ -102,11 +158,11 @@ foreach ($groups as $group) {
                     </div>
 
                     <div class="inline-actions group-card-actions">
-                        <button class="button secondary sm" type="button" data-group-edit="<?= e((string) $group['id']) ?>">Sửa</button>
+                        <button class="tc-icon-button" type="button" data-group-edit="<?= e((string) $group['id']) ?>" title="Sửa nhóm" aria-label="Sửa nhóm"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
                         <form method="post" action="<?= e(url('/groups/delete')) ?>" data-ajax-form data-ajax-refresh="groups-panel">
                             <?= csrf_field() ?>
                             <input type="hidden" name="id" value="<?= e((string) $group['id']) ?>">
-                            <button class="button danger sm" type="submit">Xóa</button>
+                            <button class="tc-icon-button danger" type="submit" title="Xóa nhóm" aria-label="Xóa nhóm"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
                         </form>
                     </div>
                 </article>
@@ -718,6 +774,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     const payload = escapeHtml(JSON.stringify({
                         title: dialog.title,
                         peer_identifier: dialog.peer_identifier,
+                        type: dialog.type || '',
+                        username: dialog.username || '',
+                        participants_count: dialog.participants_count ?? null,
+                        can_post: dialog.can_post !== false,
+                        permission_status: dialog.permission_status || 'unknown',
+                        permission_reason: dialog.permission_reason || '',
+                        restricted_until: dialog.restricted_until || '',
                     }));
 
                     return `<input type="hidden" name="selected_dialogs[]" value="${payload}">`;
@@ -1576,7 +1639,7 @@ document.addEventListener('DOMContentLoaded', () => {
             description: mode === 'edit'
                 ? 'Sửa nhanh thông tin đích gửi, topic và đồng bộ lại dữ liệu từ Telegram khi cần.'
                 : 'Chọn đúng tài khoản Telegram, tải danh sách group đã tham gia rồi lưu cấu hình gửi.',
-            size: 'full',
+            size: 'xl',
             content: wrapper,
         });
     }

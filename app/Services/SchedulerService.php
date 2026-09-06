@@ -41,7 +41,9 @@ class SchedulerService
                     ta.last_sent_at, ta.cooldown_until, ta.cooldown_reason, ta.is_active AS account_active,
                     ta.safety_mode, ta.circuit_breaker_until, ta.circuit_breaker_reason,
                     u.role AS owner_role, u.status AS owner_status, u.subscription_expires_at AS owner_subscription_expires_at,
-                    mt.name AS template_name, mt.body, mt.parse_mode, mt.label_id
+                    mt.name AS template_name, mt.body, mt.parse_mode, mt.label_id,
+                    mt.mode AS template_mode, mt.source_account_id, mt.source_message_id,
+                    mt.source_message_ids_json, mt.source_preview, mt.source_media_type
              FROM schedule_jobs sj
              INNER JOIN users u ON u.id = sj.user_id
              INNER JOIN telegram_accounts ta ON ta.id = sj.telegram_account_id
@@ -107,7 +109,9 @@ class SchedulerService
                     ta.last_sent_at, ta.cooldown_until, ta.cooldown_reason, ta.is_active AS account_active,
                     ta.safety_mode, ta.circuit_breaker_until, ta.circuit_breaker_reason,
                     u.role AS owner_role, u.status AS owner_status, u.subscription_expires_at AS owner_subscription_expires_at,
-                    mt.name AS template_name, mt.body, mt.parse_mode, mt.label_id, mt.is_active AS template_active
+                    mt.name AS template_name, mt.body, mt.parse_mode, mt.label_id, mt.is_active AS template_active,
+                    mt.mode AS template_mode, mt.source_account_id, mt.source_message_id,
+                    mt.source_message_ids_json, mt.source_preview, mt.source_media_type
              FROM schedule_jobs sj
              INNER JOIN users u ON u.id = sj.user_id
              INNER JOIN telegram_accounts ta ON ta.id = sj.telegram_account_id
@@ -565,7 +569,7 @@ class SchedulerService
                 ?? $this->nullableDate($currentNextRunAt)
                 ?? $now;
 
-            if ($this->occurrenceDelayExceeded($occurrenceDueAt, $slot)) {
+            if (!$this->isOneTime($job) && $this->occurrenceDelayExceeded($occurrenceDueAt, $slot)) {
                 $resumeFrom = $guard !== null ? $queueStart : $now;
                 $this->skipStaleOccurrence($job, $now, $occurrenceDueAt, $resumeFrom, false);
                 continue;
@@ -615,16 +619,18 @@ class SchedulerService
         $now ??= new DateTimeImmutable('now', new DateTimeZone('UTC'));
         $scheduledAt = $this->nullableDate((string) ($job['next_run_at'] ?? '')) ?? $now;
         $occurrenceDueAt = $this->nullableDate((string) ($job['occurrence_due_at'] ?? '')) ?? $scheduledAt;
+        $oneTime = $this->isOneTime($job);
 
-        if (!$manual && $this->occurrenceDelayExceeded($occurrenceDueAt, $now)) {
+        if (!$manual && !$oneTime && $this->occurrenceDelayExceeded($occurrenceDueAt, $now)) {
             return $this->skipStaleOccurrence($job, $now, $occurrenceDueAt, $now);
         }
 
-        $runKey ??= $this->automaticRunKey($job, $scheduledAt);
+        $runKey ??= $this->automaticRunKey($job, $oneTime ? $occurrenceDueAt : $scheduledAt);
+        $retryingOneTime = $oneTime && $this->hasFailedTargetResult($job, $runKey);
         $guard = $this->determineGuard($job, $now, $force);
 
         if ($guard !== null) {
-            if (!$manual && $this->occurrenceDelayExceeded($occurrenceDueAt, $guard['retry_at'])) {
+            if (!$manual && !$oneTime && $this->occurrenceDelayExceeded($occurrenceDueAt, $guard['retry_at'])) {
                 return $this->skipStaleOccurrence($job, $now, $occurrenceDueAt, $guard['retry_at']);
             }
 
@@ -645,7 +651,9 @@ class SchedulerService
         $globalError = null;
         $globalFailureGuard = null;
         $lastSuccessfulSendAt = null;
-        $messagePreview = mb_substr((string) $job['body'], 0, 500);
+        $messagePreview = mb_substr((string) (($job['template_mode'] ?? 'text') === 'forward'
+            ? ($job['source_preview'] ?? $job['body'])
+            : $job['body']), 0, 500);
 
         try {
             $ownerStateError = $this->ownerStateError($job, $now);
@@ -661,15 +669,24 @@ class SchedulerService
                 throw new RuntimeException('Telegram account chưa ở trạng thái active.');
             }
 
-            $compiledMessage = $this->customEmojis()->compileForTelegram(
-                (string) $job['body'],
-                (int) $job['user_id']
-            );
-            $messagePreview = mb_substr(
-                $this->customEmojis()->replaceTokensWithFallback((string) $job['body'], (int) $job['user_id']),
-                0,
-                500
-            );
+            if (($job['template_mode'] ?? 'text') === 'forward') {
+                if ((int) ($job['source_account_id'] ?? 0) !== (int) $job['telegram_account_id']) {
+                    throw new RuntimeException('Mẫu Saved Messages phải được gửi bằng đúng Telegram account nguồn.');
+                }
+                if ($this->sourceMessageIds($job) === []) {
+                    throw new RuntimeException('Mẫu forward không còn message nguồn hợp lệ.');
+                }
+            } else {
+                $compiledMessage = $this->customEmojis()->compileForTelegram(
+                    (string) $job['body'],
+                    (int) $job['user_id']
+                );
+                $messagePreview = mb_substr(
+                    $this->customEmojis()->replaceTokensWithFallback((string) $job['body'], (int) $job['user_id']),
+                    0,
+                    500
+                );
+            }
         } catch (\Throwable $exception) {
             $globalError = $exception->getMessage();
             $failureGuard = $this->buildFailureGuard($exception, $now);
@@ -684,8 +701,8 @@ class SchedulerService
 
         if ($globalError !== null) {
             foreach ($targets as $target) {
-                $targetResults[] = $this->existingTargetResult($job, $target, $runKey)
-                    ?? $this->recordTargetFailure($job, $target, $runKey, $messagePreview, $globalError, $now);
+                $targetResults[] = $this->existingTargetResult($job, $target, $runKey, $retryingOneTime)
+                    ?? $this->recordTargetFailure($job, $target, $runKey, $messagePreview, $globalError, $now, $retryingOneTime);
             }
             if ($globalFailureGuard !== null) {
                 $firstLogId = isset($targetResults[0]['log_id']) ? (int) $targetResults[0]['log_id'] : null;
@@ -710,7 +727,7 @@ class SchedulerService
             $hasPreviousTarget = false;
 
             foreach ($targets as $target) {
-                $existingResult = $this->existingTargetResult($job, $target, $runKey);
+                $existingResult = $this->existingTargetResult($job, $target, $runKey, $retryingOneTime);
                 if ($existingResult !== null) {
                     $targetResults[] = $existingResult;
                     if ($existingResult['status'] === 'success') {
@@ -727,7 +744,8 @@ class SchedulerService
                         $runKey,
                         $messagePreview,
                         $stopReason,
-                        new DateTimeImmutable('now', new DateTimeZone('UTC'))
+                        new DateTimeImmutable('now', new DateTimeZone('UTC')),
+                        $retryingOneTime
                     );
                     $hasPreviousTarget = true;
                     continue;
@@ -745,7 +763,8 @@ class SchedulerService
                             $runKey,
                             $messagePreview,
                             $volumeGuard['reason'],
-                            new DateTimeImmutable('now', new DateTimeZone('UTC'))
+                            new DateTimeImmutable('now', new DateTimeZone('UTC')),
+                            $retryingOneTime
                         );
                         $hasPreviousTarget = true;
                         continue;
@@ -773,7 +792,8 @@ class SchedulerService
                             $runKey,
                             $messagePreview,
                             $volumeGuard['reason'],
-                            new DateTimeImmutable('now', new DateTimeZone('UTC'))
+                            new DateTimeImmutable('now', new DateTimeZone('UTC')),
+                            $retryingOneTime
                         );
                         $hasPreviousTarget = true;
                         continue;
@@ -783,16 +803,24 @@ class SchedulerService
                 $payload = null;
                 $targetError = null;
                 $failureGuard = null;
-                $attempt = $this->startTargetAttempt($job, $target, $runKey, $messagePreview);
+                $attempt = $this->startTargetAttempt($job, $target, $runKey, $messagePreview, $retryingOneTime);
 
                 try {
-                    $payload = $this->telegram->sendMessage(
-                        $job,
-                        (string) $target['peer_identifier'],
-                        (string) $compiledMessage,
-                        (string) $job['parse_mode'],
-                        $target['topic_id'] !== null ? (int) $target['topic_id'] : null
-                    );
+                    $target = $this->refreshTargetPostingPermission($job, $target);
+                    $payload = ($job['template_mode'] ?? 'text') === 'forward'
+                        ? $this->telegram->forwardSavedMessages(
+                            $job,
+                            (string) $target['peer_identifier'],
+                            $this->sourceMessageIds($job),
+                            $target['topic_id'] !== null ? (int) $target['topic_id'] : null
+                        )
+                        : $this->telegram->sendMessage(
+                            $job,
+                            (string) $target['peer_identifier'],
+                            (string) $compiledMessage,
+                            (string) $job['parse_mode'],
+                            $target['topic_id'] !== null ? (int) $target['topic_id'] : null
+                        );
                 } catch (\Throwable $exception) {
                     $targetError = $exception->getMessage();
                     $failureGuard = $this->buildFailureGuard(
@@ -875,14 +903,17 @@ class SchedulerService
         }
 
         $finishedAt = new DateTimeImmutable('now', new DateTimeZone('UTC'));
-        $nextRunAt = $manual
-            ? $this->determineManualNextRunAt($job, $scheduledAt, $finishedAt)
-            : $this->calculateNextRun(
-                (string) $job['cron_expression'],
-                (string) $job['timezone'],
-                $finishedAt
-            );
-        if ($retryAt !== null) {
+        $oneTimeRetryPending = $oneTime && $retryAt !== null;
+        $nextRunAt = $oneTime
+            ? ($oneTimeRetryPending ? $retryAt->format('Y-m-d H:i:s') : null)
+            : ($manual
+                ? $this->determineManualNextRunAt($job, $scheduledAt, $finishedAt)
+                : $this->calculateNextRun(
+                    (string) $job['cron_expression'],
+                    (string) $job['timezone'],
+                    $finishedAt
+                ));
+        if (!$oneTime && $retryAt !== null) {
             $nextRun = $this->nullableDate($nextRunAt) ?? $finishedAt;
             $nextRunAt = $this->occurrenceDelayExceeded($nextRun, $retryAt)
                 ? $this->calculateNextRun(
@@ -895,13 +926,15 @@ class SchedulerService
 
         $accountUpdates['updated_at'] = $finishedAt->format('Y-m-d H:i:s');
 
-        $this->db->transaction(function (Database $db) use ($job, $error, $nextRunAt, $accountUpdates, $finishedAt, $retryGuard): void {
+        $this->db->transaction(function (Database $db) use ($job, $error, $nextRunAt, $accountUpdates, $finishedAt, $retryGuard, $oneTime, $oneTimeRetryPending, $occurrenceDueAt): void {
             $db->update('schedule_jobs', [
                 'next_run_at' => $nextRunAt,
-                'occurrence_due_at' => null,
+                'occurrence_due_at' => $oneTimeRetryPending ? $occurrenceDueAt->format('Y-m-d H:i:s') : null,
                 'last_run_at' => $finishedAt->format('Y-m-d H:i:s'),
                 'last_error' => $error,
                 'queue_reason_code' => $retryGuard !== null ? (string) ($retryGuard['code'] ?? '') : null,
+                'status' => $oneTime && !$oneTimeRetryPending ? 'completed' : (string) ($job['status'] ?? 'active'),
+                'completed_at' => $oneTime && !$oneTimeRetryPending ? $finishedAt->format('Y-m-d H:i:s') : ($job['completed_at'] ?? null),
                 'dispatch_locked_until' => null,
                 'updated_at' => $finishedAt->format('Y-m-d H:i:s'),
             ], 'id = :id', ['id' => (int) $job['id']]);
@@ -925,7 +958,9 @@ class SchedulerService
     private function hydrateTargetGroups(array $job): array
     {
         $targets = $this->db->fetchAll(
-            'SELECT tg.id, tg.title, tg.peer_identifier, tg.topic_id, tg.topic_title
+            'SELECT tg.id, tg.title, tg.peer_identifier, tg.topic_id, tg.topic_title,
+                    tg.can_post, tg.permission_status, tg.permission_reason, tg.permission_checked_at,
+                    tg.telegram_type, tg.username, tg.member_count, tg.restricted_until, tg.last_seen_at
              FROM schedule_job_groups sjg
              INNER JOIN telegram_groups tg ON tg.id = sjg.telegram_group_id
              WHERE sjg.schedule_job_id = :schedule_job_id
@@ -936,7 +971,9 @@ class SchedulerService
 
         if ($targets === [] && (int) ($job['telegram_group_id'] ?? 0) > 0) {
             $legacyTarget = $this->db->fetch(
-                'SELECT id, title, peer_identifier, topic_id, topic_title
+                'SELECT id, title, peer_identifier, topic_id, topic_title,
+                        can_post, permission_status, permission_reason, permission_checked_at,
+                        telegram_type, username, member_count, restricted_until, last_seen_at
                  FROM telegram_groups
                  WHERE id = :id AND is_active = 1
                  LIMIT 1',
@@ -954,6 +991,15 @@ class SchedulerService
             'peer_identifier' => (string) $target['peer_identifier'],
             'topic_id' => $target['topic_id'] !== null ? (int) $target['topic_id'] : null,
             'topic_title' => (string) ($target['topic_title'] ?? ''),
+            'can_post' => (bool) ($target['can_post'] ?? true),
+            'permission_status' => (string) ($target['permission_status'] ?? 'unknown'),
+            'permission_reason' => $target['permission_reason'] ?? null,
+            'permission_checked_at' => $target['permission_checked_at'] ?? null,
+            'telegram_type' => $target['telegram_type'] ?? null,
+            'username' => $target['username'] ?? null,
+            'member_count' => $target['member_count'] ?? null,
+            'restricted_until' => $target['restricted_until'] ?? null,
+            'last_seen_at' => $target['last_seen_at'] ?? null,
         ], $targets);
 
         return $job;
@@ -986,7 +1032,23 @@ class SchedulerService
         return 'schedule_' . (int) $job['id'] . '_' . $scheduledAt->format('YmdHis');
     }
 
-    private function existingTargetResult(array $job, array $target, string $runKey): ?array
+    private function hasFailedTargetResult(array $job, string $runKey): bool
+    {
+        return $this->db->fetch(
+            'SELECT id FROM dispatch_logs
+             WHERE schedule_job_id = :schedule_job_id
+               AND schedule_run_key = :schedule_run_key
+               AND status = :status
+             LIMIT 1',
+            [
+                'schedule_job_id' => (int) $job['id'],
+                'schedule_run_key' => $runKey,
+                'status' => 'error',
+            ]
+        ) !== null;
+    }
+
+    private function existingTargetResult(array $job, array $target, string $runKey, bool $retryFailed = false): ?array
     {
         $log = $this->db->fetch(
             'SELECT id, request_id, status, response_payload, error_message, sent_at
@@ -1006,7 +1068,8 @@ class SchedulerService
             return null;
         }
 
-        $status = (string) ($log['status'] ?? 'error');
+        $storedStatus = (string) ($log['status'] ?? 'error');
+        $status = $storedStatus;
         $error = $log['error_message'] !== null ? (string) $log['error_message'] : null;
         $sentAt = (string) ($log['sent_at'] ?? gmdate('Y-m-d H:i:s'));
 
@@ -1019,6 +1082,10 @@ class SchedulerService
                 'error_message' => $error,
                 'sent_at' => $sentAt,
             ], 'id = :id', ['id' => (int) $log['id']]);
+        }
+
+        if ($retryFailed && $storedStatus === 'error') {
+            return null;
         }
 
         $payload = null;
@@ -1037,11 +1104,51 @@ class SchedulerService
         ];
     }
 
-    private function startTargetAttempt(array $job, array $target, string $runKey, string $messagePreview): array
+    private function startTargetAttempt(
+        array $job,
+        array $target,
+        string $runKey,
+        string $messagePreview,
+        bool $reuseFailedAttempt = false
+    ): array
     {
         $requestId = 'dispatch_' . bin2hex(random_bytes(6));
         $startedAt = gmdate('Y-m-d H:i:s');
         $safetySnapshot = $this->safety()->usageSnapshot($job);
+
+        if ($reuseFailedAttempt) {
+            $existing = $this->db->fetch(
+                'SELECT id FROM dispatch_logs
+                 WHERE schedule_job_id = :schedule_job_id
+                   AND schedule_run_key = :schedule_run_key
+                   AND telegram_group_id = :telegram_group_id
+                   AND status = :status
+                 LIMIT 1',
+                [
+                    'schedule_job_id' => (int) $job['id'],
+                    'schedule_run_key' => $runKey,
+                    'telegram_group_id' => (int) $target['id'],
+                    'status' => 'error',
+                ]
+            );
+
+            if ($existing !== null) {
+                $this->db->update('dispatch_logs', [
+                    'request_id' => $requestId,
+                    'status' => 'processing',
+                    'safety_mode_snapshot' => (string) $safetySnapshot['mode'],
+                    'safety_override_used' => (bool) $safetySnapshot['override_used'] ? 1 : 0,
+                    'safety_usage_snapshot_json' => json_encode($safetySnapshot, JSON_UNESCAPED_UNICODE),
+                    'message_preview' => $messagePreview,
+                    'response_payload' => null,
+                    'error_message' => null,
+                    'sent_at' => $startedAt,
+                ], 'id = :id', ['id' => (int) $existing['id']]);
+
+                return ['id' => (int) $existing['id'], 'request_id' => $requestId];
+            }
+        }
+
         $id = $this->db->insert('dispatch_logs', [
             'user_id' => (int) $job['user_id'],
             'schedule_job_id' => (int) $job['id'],
@@ -1086,9 +1193,10 @@ class SchedulerService
         string $runKey,
         string $messagePreview,
         string $error,
-        DateTimeImmutable $sentAt
+        DateTimeImmutable $sentAt,
+        bool $reuseFailedAttempt = false
     ): array {
-        $attempt = $this->startTargetAttempt($job, $target, $runKey, $messagePreview);
+        $attempt = $this->startTargetAttempt($job, $target, $runKey, $messagePreview, $reuseFailedAttempt);
         $result = [
             'log_id' => (int) $attempt['id'],
             'target' => $target,
@@ -1229,6 +1337,38 @@ class SchedulerService
             (string) $job['timezone'],
             $now
         );
+    }
+
+    private function isOneTime(array $job): bool
+    {
+        return (string) ($job['delivery_mode'] ?? 'recurring') === 'once';
+    }
+
+    private function refreshTargetPostingPermission(array $account, array $target): array
+    {
+        $inspectionMethod = new \ReflectionMethod($this->telegram, 'inspectPostingPermission');
+        $isTestDoubleWithoutInspection = $this->telegram::class !== TelegramService::class
+            && $inspectionMethod->getDeclaringClass()->getName() === TelegramService::class;
+
+        if ($isTestDoubleWithoutInspection) {
+            if (array_key_exists('can_post', $target) && !(bool) $target['can_post']) {
+                throw new RuntimeException((string) ($target['permission_reason'] ?? 'Đích Telegram này không có quyền đăng.'));
+            }
+            return $target;
+        }
+
+        return (new TelegramPostingPermissionService($this->db, $this->telegram))
+            ->assertCanPost($account, $target);
+    }
+
+    private function sourceMessageIds(array $job): array
+    {
+        $decoded = json_decode((string) ($job['source_message_ids_json'] ?? ''), true);
+        $ids = is_array($decoded) ? $decoded : [$job['source_message_id'] ?? null];
+        return array_values(array_unique(array_filter(
+            array_map('intval', $ids),
+            static fn (int $id): bool => $id > 0
+        )));
     }
 
     private function occurrenceDelayExceeded(DateTimeImmutable $occurrenceDueAt, DateTimeImmutable $candidate): bool

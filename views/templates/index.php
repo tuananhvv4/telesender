@@ -3,6 +3,16 @@
 declare(strict_types=1);
 
 $templateRecords = [];
+$savedMessageContentKinds = [
+    'photo' => ['label' => 'Có ảnh', 'icon' => 'fa-regular fa-image'],
+    'video' => ['label' => 'Có video', 'icon' => 'fa-solid fa-video'],
+    'animation' => ['label' => 'Có ảnh động', 'icon' => 'fa-regular fa-file-video'],
+    'document' => ['label' => 'Có tài liệu', 'icon' => 'fa-regular fa-file'],
+    'audio' => ['label' => 'Có âm thanh', 'icon' => 'fa-solid fa-music'],
+    'voice' => ['label' => 'Có tin nhắn thoại', 'icon' => 'fa-solid fa-microphone'],
+    'video_note' => ['label' => 'Có video tròn', 'icon' => 'fa-solid fa-circle-play'],
+    'sticker' => ['label' => 'Có sticker', 'icon' => 'fa-regular fa-note-sticky'],
+];
 
 foreach ($templates as $template) {
     $templateRecords[(int) $template['id']] = [
@@ -12,25 +22,36 @@ foreach ($templates as $template) {
         'body' => (string) $template['body'],
         'parse_mode' => (string) ($template['parse_mode'] ?? 'HTML'),
         'is_active' => (int) ($template['is_active'] ?? 1),
+        'mode' => (string) ($template['mode'] ?? 'text'),
     ];
 }
 ?>
-<section class="stack">
-    <div class="topbar">
-        <h1 class="page-title">Mẫu tin nhắn</h1>
-        <div class="inline-actions">
+<section class="stack page-shell page-templates">
+    <header class="tc-page-intro tc-page-intro-compact">
+        <div class="tc-page-intro-copy">
+            <div class="tc-eyebrow"><span></span>Nội dung chiến dịch</div>
+            <h1>Mẫu tin nhắn</h1>
+            <p>Soạn, phân loại và tái sử dụng nội dung gửi Telegram từ một thư viện thống nhất.</p>
+        </div>
+        <div class="tc-page-actions">
             <button class="button primary" type="button" id="open_template_create">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 Tạo mẫu mới
             </button>
+            <button class="button secondary" type="button" id="open_forward_create">
+                <i class="fa-solid fa-share" aria-hidden="true"></i>
+                Từ Saved Messages
+            </button>
         </div>
-    </div>
+    </header>
 
-    <section class="panel template-library-panel listing-panel" data-live-region="templates-panel">
+    <section class="panel template-library-panel listing-panel tc-list-panel" data-live-region="templates-panel">
         <script type="application/json" data-template-records><?= json_encode($templateRecords, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
         <div class="panel-header">
             <div>
+                <div class="tc-section-eyebrow">Thư viện nội dung</div>
                 <h2 class="panel-title">Danh sách mẫu tin nhắn</h2>
+                <p class="panel-copy">Tìm nhanh theo tên, nhãn hoặc nội dung mẫu.</p>
             </div>
             <form class="toolbar-form" method="get" action="<?= e(url('/templates')) ?>">
                 <?php if ((int) request()->query('per_page', 0) > 0): ?>
@@ -45,38 +66,52 @@ foreach ($templates as $template) {
                 </div>
             </form>
         </div>
-        <div class="panel-body list listing-body listing-card-grid template-listing-grid">
+        <div class="panel-body list listing-body template-listing-grid tc-template-list">
+            <div class="tc-template-list-head" aria-hidden="true">
+                <span>Tên mẫu</span><span>Chế độ</span><span>Hành động</span>
+            </div>
             <?php foreach ($templates as $template): ?>
-                <article class="list-item template-library-item entity-list-item">
+                <?php
+                $isForwardTemplate = ($template['mode'] ?? 'text') === 'forward';
+                $sourceMediaType = trim((string) ($template['source_media_type'] ?? ''));
+                $contentKind = $sourceMediaType !== ''
+                    ? ($savedMessageContentKinds[$sourceMediaType] ?? ['label' => 'Có media', 'icon' => 'fa-regular fa-file-image'])
+                    : ['label' => 'Chỉ văn bản', 'icon' => 'fa-solid fa-align-left'];
+                ?>
+                <article class="list-item template-library-item entity-list-item tc-template-row">
                     <div class="template-library-head">
-                        <div>
+                        <span class="tc-record-icon"><i class="fa-regular fa-file-lines" aria-hidden="true"></i></span>
+                        <div class="tc-record-main">
                             <strong><?= e($template['name']) ?></strong>
-                            <div class="small muted mono"><?= e($template['parse_mode']) ?></div>
-                        </div>
-                        <div class="inline-actions">
-                            <a
-                                class="badge info template-usage-badge"
-                                href="<?= e(url('/schedules?message_template_id=' . (int) $template['id'])) ?>"
-                                title="Xem các lịch gửi đang sử dụng mẫu này"
-                            >
-                                <i class="fa-regular fa-paper-plane" aria-hidden="true"></i>
-                                <?= e((string) ((int) ($template['schedules_count'] ?? 0))) ?> lịch gửi
-                            </a>
-                            <?php if (!empty($template['label_name'])): ?>
-                                <span class="badge"><?= e($template['label_name']) ?></span>
-                            <?php endif; ?>
-                            <span class="badge <?= (int) $template['is_active'] === 1 ? 'success' : 'warning' ?>"><?= (int) $template['is_active'] === 1 ? 'Đang bật' : 'Tạm tắt' ?></span>
+                            <div class="small muted tc-template-meta">
+                                <span><?= e((string) ((int) ($template['schedules_count'] ?? 0))) ?> lịch gửi<?= !empty($template['label_name']) ? ' · ' . e($template['label_name']) : '' ?></span>
+                                <?php if ($isForwardTemplate): ?>
+                                    <span class="tc-template-content-kind <?= $sourceMediaType !== '' ? 'has-media' : 'text-only' ?>" title="<?= e($contentKind['label']) ?>">
+                                        <i class="<?= e($contentKind['icon']) ?>" aria-hidden="true"></i>
+                                        <?= e($contentKind['label']) ?>
+                                    </span>
+                                <?php endif; ?>
+                            </div>
                         </div>
                     </div>
-                    <div class="template-library-preview" data-template-listing-preview="<?= e((string) $template['id']) ?>">
+                    <div class="tc-template-mode">
+                        <span class="badge <?= $isForwardTemplate ? 'info' : '' ?>"><?= $isForwardTemplate ? 'Saved Messages' : e($template['parse_mode']) ?></span>
+                        <span class="badge <?= (int) $template['is_active'] === 1 ? 'success' : 'warning' ?>"><?= (int) $template['is_active'] === 1 ? 'Đang bật' : 'Tạm tắt' ?></span>
+                    </div>
+                    <div class="template-library-preview" <?= $isForwardTemplate ? '' : 'data-template-listing-preview="' . e((string) $template['id']) . '"' ?>>
                         <?= nl2br(e(mb_substr(strip_tags($templatePreviewBodies[(int) $template['id']] ?? $template['body']), 0, 240))) ?>
                     </div>
-                    <div class="inline-actions">
-                        <button class="button secondary" type="button" data-template-edit="<?= e((string) $template['id']) ?>">Sửa</button>
+                    <div class="inline-actions tc-template-actions">
+                        <a class="tc-icon-button" href="<?= e(url('/schedules?message_template_id=' . (int) $template['id'])) ?>" title="Xem lịch gửi" aria-label="Xem lịch gửi"><i class="fa-regular fa-paper-plane" aria-hidden="true"></i></a>
+                        <?php if ($isForwardTemplate): ?>
+                            <button class="tc-icon-button" type="button" data-forward-template-edit="<?= e((string) $template['id']) ?>" title="Đổi tên mẫu" aria-label="Đổi tên mẫu"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                        <?php else: ?>
+                            <button class="tc-icon-button" type="button" data-template-edit="<?= e((string) $template['id']) ?>" title="Sửa mẫu" aria-label="Sửa mẫu"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                        <?php endif; ?>
                         <form method="post" action="<?= e(url('/templates/delete')) ?>" data-ajax-form data-ajax-refresh="templates-panel">
                             <?= csrf_field() ?>
                             <input type="hidden" name="id" value="<?= e((string) $template['id']) ?>">
-                            <button class="button danger" type="submit">Xóa</button>
+                            <button class="tc-icon-button danger" type="submit" title="Xóa mẫu" aria-label="Xóa mẫu"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
                         </form>
                     </div>
                 </article>
@@ -93,28 +128,6 @@ foreach ($templates as $template) {
 <template id="template_editor_template">
     <div class="grid grid-2 template-workspace">
         <section class="card template-editor-card">
-            <section class="builder-block template-preset-block">
-                <div class="builder-block-head">
-                    <div>
-                    <h3 class="builder-block-title">Mẫu soạn nhanh</h3>
-                    </div>
-                </div>
-                <div class="field">
-                    <label for="template_modal_preset">Chọn nội dung mẫu</label>
-                    <select class="select" id="template_modal_preset" data-template-preset>
-                        <option value="">Chọn mẫu cài sẵn hoặc tự thiết lập ở phần dưới</option>
-                        <?php foreach ($templatePresets as $preset): ?>
-                            <option value="<?= e($preset['key']) ?>"><?= e($preset['name']) ?> · <?= e($preset['description']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="chip-row">
-                    <?php foreach (array_slice($templatePresets, 0, 5) as $preset): ?>
-                        <button class="chip" type="button" data-template-chip="<?= e($preset['key']) ?>"><?= e($preset['name']) ?></button>
-                    <?php endforeach; ?>
-                </div>
-            </section>
-
             <form class="form-grid" method="post" action="<?= e(url('/templates')) ?>" data-template-form>
                 <?= csrf_field() ?>
                 <div class="form-feedback" data-form-feedback hidden></div>
@@ -148,6 +161,9 @@ foreach ($templates as $template) {
                     <label for="template_modal_body">Nội dung</label>
                     <div class="template-rich-editor" data-template-rich-editor>
                         <div class="template-editor-toolbar" role="toolbar" aria-label="Định dạng nội dung">
+                            <button class="template-editor-tool" type="button" data-editor-action="undo" aria-label="Hoàn tác" title="Hoàn tác"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>
+                            <button class="template-editor-tool" type="button" data-editor-action="redo" aria-label="Làm lại" title="Làm lại"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+                            <span class="template-editor-toolbar-separator" aria-hidden="true"></span>
                             <button class="template-editor-tool" type="button" data-editor-command="bold" aria-label="In đậm" title="In đậm"><strong>B</strong></button>
                             <button class="template-editor-tool" type="button" data-editor-command="italic" aria-label="In nghiêng" title="In nghiêng"><em>I</em></button>
                             <button class="template-editor-tool" type="button" data-editor-command="underline" aria-label="Gạch chân" title="Gạch chân"><u>U</u></button>
@@ -180,9 +196,6 @@ foreach ($templates as $template) {
                         <div
                             class="template-editor-surface"
                             id="template_modal_body"
-                            contenteditable="true"
-                            role="textbox"
-                            aria-multiline="true"
                             data-placeholder="Nhập nội dung tin nhắn..."
                             data-template-editor-surface
                         ></div>
@@ -250,11 +263,52 @@ foreach ($templates as $template) {
     </div>
 </template>
 
+<template id="forward_template_rename">
+    <form class="form-grid" method="post" action="<?= e(url('/templates/update')) ?>" data-forward-rename-form>
+        <?= csrf_field() ?>
+        <input type="hidden" name="id" data-forward-rename-id>
+        <input type="hidden" name="label_id" data-forward-rename-label>
+        <input type="hidden" name="is_active" value="1" data-forward-rename-active>
+        <div class="form-feedback" data-form-feedback hidden></div>
+        <div class="field">
+            <label for="forward_template_rename_name">Tên mẫu</label>
+            <input class="input" id="forward_template_rename_name" name="name" required maxlength="190" data-forward-rename-name>
+        </div>
+        <div class="tc-forward-source-lock">
+            <i class="fa-solid fa-lock" aria-hidden="true"></i>
+            <div>
+                <strong>Nội dung được giữ nguyên từ Saved Messages</strong>
+                <span>Thao tác này chỉ đổi tên hiển thị, không sửa caption hoặc media nguồn trên Telegram.</span>
+            </div>
+        </div>
+        <div class="actions">
+            <button class="button primary" type="submit" data-loading-text="Đang cập nhật...">Cập nhật tên</button>
+            <button class="button secondary" type="button" data-crud-modal-close>Hủy</button>
+        </div>
+    </form>
+</template>
+
+<template id="forward_template_editor">
+    <form class="form-grid" method="post" action="<?= e(url('/templates/forward')) ?>" data-forward-template-form>
+        <?= csrf_field() ?>
+        <div class="form-feedback" data-form-feedback hidden></div>
+        <div class="grid grid-2">
+            <div class="field"><label>Tên mẫu</label><input class="input" name="name" required placeholder="Ví dụ: Album sản phẩm mới"></div>
+            <div class="field"><label>Telegram account nguồn</label><select class="select" name="source_account_id" required data-forward-account><option value="">Chọn account</option><?php foreach ($telegramAccounts as $account): ?><option value="<?= e((string) $account['id']) ?>" <?= ($account['session_status'] ?? '') !== 'active' ? 'disabled' : '' ?>><?= e((string) $account['name']) ?></option><?php endforeach; ?></select></div>
+        </div>
+        <div class="quick-saved-head"><span class="small muted">Chọn tin nhắn cần forward nguyên bản, gồm caption và media.</span><button class="button secondary sm" type="button" data-forward-load><i class="fa-solid fa-rotate"></i> Tải Saved Messages</button></div>
+        <input type="hidden" name="source_message_id" data-forward-message-id>
+        <div class="quick-saved-grid" data-forward-list><div class="muted">Chọn account rồi tải Saved Messages.</div></div>
+        <label class="checkbox-row"><input type="checkbox" name="is_active" value="1" checked><span>Cho phép sử dụng mẫu forward này</span></label>
+        <div class="actions"><button class="button primary" type="submit" data-loading-text="Đang lưu...">Lưu mẫu forward</button><button class="button secondary" type="button" data-crud-modal-close>Hủy</button></div>
+    </form>
+</template>
+
+<script src="<?= e(asset('saved-template.js')) ?>" defer></script>
+<script src="<?= e(asset('telegram-template-editor.js')) ?>" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
 (function () {
-    const templatePresets = <?= json_encode($templatePresets, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
-    const labelOptions = <?= json_encode(array_map(static fn ($label) => ['id' => $label['id'], 'slug' => $label['slug']], $labels), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const customEmojiLibrary = <?= json_encode(array_map(static fn ($emoji) => [
         'id' => $emoji['id'],
         'name' => $emoji['name'],
@@ -276,6 +330,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const updateUrl = <?= json_encode(url('/templates/update'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const createButton = document.getElementById('open_template_create');
     const editorTemplate = document.getElementById('template_editor_template');
+    const forwardRenameTemplate = document.getElementById('forward_template_rename');
     let templateRecords = window.TeleSenderApp?.readJsonScript('[data-template-records]', {}) || {};
 
     if (!editorTemplate || !window.TeleSenderCrudModal || !window.TeleSenderApp) {
@@ -562,7 +617,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const labelInput = wrapper.querySelector('[data-template-label]');
         const activeInput = wrapper.querySelector('[data-template-active]');
         const submitButton = wrapper.querySelector('[data-template-submit]');
-        const templatePresetSelect = wrapper.querySelector('[data-template-preset]');
         const emojiPickerToggle = wrapper.querySelector('[data-editor-emoji-toggle]');
         const emojiPickerPopover = wrapper.querySelector('[data-template-emoji-popover]');
         const emojiPickerClose = wrapper.querySelector('[data-editor-emoji-close]');
@@ -574,8 +628,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const previewIssuesItem = wrapper.querySelector('[data-template-preview-issues-item]');
         const previewSurface = wrapper.querySelector('[data-template-preview-surface]');
         const emojiFilterButtons = wrapper.querySelectorAll('[data-emoji-filter]');
-        const templateChipButtons = wrapper.querySelectorAll('[data-template-chip]');
         let templatePreviewTimer = null;
+        let telegramEditor = null;
         let activeEmojiFilter = 'all';
         let lastEditorRange = null;
         let emojiInsertionMarker = null;
@@ -620,6 +674,26 @@ document.addEventListener('DOMContentLoaded', () => {
             activeInput.checked = true;
             submitButton.textContent = 'Tạo mẫu';
         }
+
+        if (!window.TeleSenderTelegramEditor) {
+            window.TeleSenderApp.showFlash('error', 'Không thể tải trình soạn thảo. Hãy tải lại trang và thử lại.');
+            return;
+        }
+
+        telegramEditor = window.TeleSenderTelegramEditor.create({
+            element: editorSurface,
+            root: wrapper,
+            content: bodyInput.value,
+            emojis: customEmojiLibrary,
+            getParseMode: () => parseModeInput.value || 'HTML',
+            forceHtml: () => {
+                parseModeInput.value = 'HTML';
+            },
+            onUpdate: (value) => {
+                bodyInput.value = value;
+                scheduleTemplatePreview();
+            },
+        });
 
         setEditorContent(bodyInput.value);
 
@@ -700,6 +774,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function setEditorContent(value) {
+            if (telegramEditor) {
+                telegramEditor.setContent(value, parseModeInput.value);
+                bodyInput.value = telegramEditor.getValue();
+                return;
+            }
+
             editorSurface.innerHTML = renderEditorContent(value, emojiMap, parseModeInput.value);
             bindCustomEmojiPreviews(editorSurface);
             lastEditorRange = null;
@@ -832,6 +912,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function syncBodyFromEditor() {
+            if (telegramEditor) {
+                bodyInput.value = telegramEditor.getValue();
+                return bodyInput.value;
+            }
+
             let value = Array.from(editorSurface.childNodes).map(serializeEditorNode).join('')
                 .replace(/<(b|i|u|s|code|pre|blockquote|tg-spoiler)>\s*<\/\1>/gi, '')
                 .replace(/(?:<br>){2,}$/g, '<br>')
@@ -922,6 +1007,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function insertEmojiAtCursor(emoji) {
+            if (telegramEditor) {
+                parseModeInput.value = 'HTML';
+                telegramEditor.insertEmoji(emoji);
+                syncBodyFromEditor();
+                return;
+            }
+
             let range = null;
 
             if (emojiInsertionMarker?.isConnected) {
@@ -1346,96 +1438,72 @@ document.addEventListener('DOMContentLoaded', () => {
             }, 180);
         }
 
-        function applyTemplatePreset(key) {
-            const preset = templatePresets.find((item) => item.key === key);
-            if (!preset) {
-                return;
-            }
+        // Tiptap owns input, selection, paste, and toolbar events. Keep the legacy
+        // handlers isolated so they cannot execute a second command on the editor.
+        if (!telegramEditor) {
+            editorSurface.addEventListener('input', () => {
+                syncBodyFromEditor();
+                queueMicrotask(rememberEditorSelection);
+                requestAnimationFrame(rememberEditorSelection);
+                scheduleTemplatePreview();
+            });
+            editorSurface.addEventListener('keyup', rememberEditorSelection);
+            editorSurface.addEventListener('mouseup', rememberEditorSelection);
+            editorSurface.addEventListener('focus', rememberEditorSelection);
+            editorSurface.addEventListener('paste', (event) => {
+                event.preventDefault();
+                document.execCommand('insertText', false, event.clipboardData?.getData('text/plain') || '');
+            });
+            document.addEventListener('selectionchange', rememberEditorSelection);
 
-            nameInput.value = preset.name;
-            bodyInput.value = preset.body;
-            parseModeInput.value = preset.parse_mode;
-            setEditorContent(bodyInput.value);
+            editorCommandButtons.forEach((button) => {
+                button.addEventListener('mousedown', (event) => event.preventDefault());
+                button.addEventListener('click', () => {
+                    applyEditorCommand(button.getAttribute('data-editor-command') || '');
+                    parseModeInput.value = 'HTML';
+                    syncBodyFromEditor();
+                    scheduleTemplatePreview();
+                });
+            });
 
-            const labelMatch = labelOptions.find((item) => item.slug === preset.label_slug);
-            labelInput.value = labelMatch ? String(labelMatch.id) : '';
-            scheduleTemplatePreview();
+            editorBlockButtons.forEach((button) => {
+                button.addEventListener('mousedown', (event) => event.preventDefault());
+                button.addEventListener('click', () => {
+                    applyEditorBlock(button.getAttribute('data-editor-block') || 'blockquote');
+                    parseModeInput.value = 'HTML';
+                    syncBodyFromEditor();
+                    scheduleTemplatePreview();
+                });
+            });
+
+            editorActionButtons.forEach((button) => {
+                button.addEventListener('mousedown', (event) => event.preventDefault());
+                button.addEventListener('click', () => {
+                    const action = button.getAttribute('data-editor-action') || '';
+
+                    if (action === 'link') {
+                        applyEditorLink();
+                    } else if (action === 'unorderedList') {
+                        applyEditorList('unordered');
+                    } else if (action === 'orderedList') {
+                        applyEditorList('ordered');
+                    } else if (action === 'indent' || action === 'outdent') {
+                        applyEditorIndent(action);
+                    }
+
+                    parseModeInput.value = 'HTML';
+                    syncBodyFromEditor();
+                    scheduleTemplatePreview();
+                });
+            });
         }
-
-        templatePresetSelect?.addEventListener('change', (event) => {
-            applyTemplatePreset(event.target.value);
-        });
-
-        templateChipButtons.forEach((button) => {
-            button.addEventListener('click', () => {
-                const key = button.getAttribute('data-template-chip');
-
-                if (templatePresetSelect) {
-                    templatePresetSelect.value = key;
-                }
-
-                applyTemplatePreset(key);
-            });
-        });
-
-        editorSurface.addEventListener('input', () => {
-            syncBodyFromEditor();
-            queueMicrotask(rememberEditorSelection);
-            requestAnimationFrame(rememberEditorSelection);
-            scheduleTemplatePreview();
-        });
-        editorSurface.addEventListener('keyup', rememberEditorSelection);
-        editorSurface.addEventListener('mouseup', rememberEditorSelection);
-        editorSurface.addEventListener('focus', rememberEditorSelection);
-        editorSurface.addEventListener('paste', (event) => {
-            event.preventDefault();
-            document.execCommand('insertText', false, event.clipboardData?.getData('text/plain') || '');
-        });
-        document.addEventListener('selectionchange', rememberEditorSelection);
-
-        editorCommandButtons.forEach((button) => {
-            button.addEventListener('mousedown', (event) => event.preventDefault());
-            button.addEventListener('click', () => {
-                applyEditorCommand(button.getAttribute('data-editor-command') || '');
-                parseModeInput.value = 'HTML';
-                syncBodyFromEditor();
-                scheduleTemplatePreview();
-            });
-        });
-
-        editorBlockButtons.forEach((button) => {
-            button.addEventListener('mousedown', (event) => event.preventDefault());
-            button.addEventListener('click', () => {
-                applyEditorBlock(button.getAttribute('data-editor-block') || 'blockquote');
-                parseModeInput.value = 'HTML';
-                syncBodyFromEditor();
-                scheduleTemplatePreview();
-            });
-        });
-
-        editorActionButtons.forEach((button) => {
-            button.addEventListener('mousedown', (event) => event.preventDefault());
-            button.addEventListener('click', () => {
-                const action = button.getAttribute('data-editor-action') || '';
-
-                if (action === 'link') {
-                    applyEditorLink();
-                } else if (action === 'unorderedList') {
-                    applyEditorList('unordered');
-                } else if (action === 'orderedList') {
-                    applyEditorList('ordered');
-                } else if (action === 'indent' || action === 'outdent') {
-                    applyEditorIndent(action);
-                }
-
-                parseModeInput.value = 'HTML';
-                syncBodyFromEditor();
-                scheduleTemplatePreview();
-            });
-        });
 
         emojiPickerToggle.addEventListener('pointerdown', (event) => {
             event.preventDefault();
+            if (telegramEditor) {
+                telegramEditor.focus();
+                return;
+            }
             rememberEditorSelection();
             placeEmojiInsertionMarker();
         });
@@ -1501,8 +1569,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         window.TeleSenderCrudModal.open({
             title: mode === 'edit' ? 'Cập nhật mẫu tin nhắn' : 'Tạo mẫu tin nhắn mới',
-            description: 'Soạn nội dung, chèn Premium Emoji và kiểm tra bản xem trước trước khi lưu.',
-            size: 'full',
+            description: 'Soạn nội dung, định dạng theo Telegram và chèn Premium Emoji.',
+            size: 'xl',
             content: wrapper,
             onClose() {
                 if (templatePreviewTimer !== null) {
@@ -1512,9 +1580,58 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.removeEventListener('pointerdown', handleEmojiPickerOutsideClick);
                 document.removeEventListener('keydown', handleEmojiPickerEscape);
                 emojiPickerMobileQuery.removeEventListener('change', positionEmojiPicker);
+                telegramEditor?.destroy();
                 emojiPickerPopover.remove();
             },
         });
+    }
+
+    function openForwardRenameModal(templateId) {
+        const record = templateRecords[String(templateId)] || null;
+
+        if (!record || record.mode !== 'forward' || !forwardRenameTemplate) {
+            window.TeleSenderApp.showFlash('error', 'Không tìm thấy mẫu Saved Messages để chỉnh sửa.');
+            return;
+        }
+
+        const fragment = forwardRenameTemplate.content.cloneNode(true);
+        const form = fragment.querySelector('[data-forward-rename-form]');
+        const idInput = fragment.querySelector('[data-forward-rename-id]');
+        const nameInput = fragment.querySelector('[data-forward-rename-name]');
+        const labelInput = fragment.querySelector('[data-forward-rename-label]');
+        const activeInput = fragment.querySelector('[data-forward-rename-active]');
+
+        if (!form || !idInput || !nameInput || !labelInput || !activeInput) {
+            return;
+        }
+
+        idInput.value = String(record.id || '');
+        nameInput.value = record.name || '';
+        labelInput.value = record.label_id !== null && record.label_id !== undefined ? String(record.label_id) : '';
+        activeInput.disabled = Number(record.is_active || 0) !== 1;
+
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+
+            try {
+                await window.TeleSenderApp.submitAjaxForm(form, {
+                    closeCrudModalOnSuccess: true,
+                    refreshRegionsOnSuccess: ['[data-live-region="templates-panel"]'],
+                });
+            } catch (_) {}
+        });
+
+        window.TeleSenderCrudModal.open({
+            title: 'Đổi tên mẫu Saved Messages',
+            description: 'Đặt tên dễ nhận biết hơn cho mẫu forward này.',
+            size: 'sm',
+            content: fragment,
+        });
+
+        window.setTimeout(() => {
+            nameInput.focus();
+            nameInput.select();
+        }, 20);
     }
 
     createButton?.addEventListener('click', () => {
@@ -1522,7 +1639,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     document.addEventListener('click', (event) => {
-        const button = event.target instanceof Element ? event.target.closest('[data-template-edit]') : null;
+        const target = event.target instanceof Element ? event.target : null;
+        const forwardButton = target?.closest('[data-forward-template-edit]');
+
+        if (forwardButton) {
+            openForwardRenameModal(forwardButton.getAttribute('data-forward-template-edit'));
+            return;
+        }
+
+        const button = target?.closest('[data-template-edit]');
 
         if (!button) {
             return;

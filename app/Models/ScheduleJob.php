@@ -18,9 +18,11 @@ class ScheduleJob extends Model
         'cron_expression',
         'schedule_type',
         'schedule_config_json',
+        'delivery_mode',
         'next_run_at',
         'occurrence_due_at',
         'last_run_at',
+        'completed_at',
         'last_error',
         'queue_reason_code',
         'status',
@@ -181,7 +183,7 @@ class ScheduleJob extends Model
             $bindings['message_template_id'] = $templateId;
         }
 
-        if (in_array($status, ['active', 'paused'], true)) {
+        if (in_array($status, ['active', 'paused', 'completed'], true)) {
             $whereSql .= ' AND sj.status = :status';
             $bindings['status'] = $status;
         }
@@ -230,7 +232,8 @@ class ScheduleJob extends Model
         }
 
         $rows = $this->db()->fetchAll(
-            'SELECT sjg.schedule_job_id, tg.id, tg.title, tg.topic_id, tg.topic_title, tg.is_active
+            'SELECT sjg.schedule_job_id, tg.id, tg.title, tg.topic_id, tg.topic_title, tg.is_active,
+                    tg.can_post, tg.permission_status, tg.permission_reason
              FROM schedule_job_groups sjg
              INNER JOIN telegram_groups tg ON tg.id = sjg.telegram_group_id
              WHERE sjg.schedule_job_id IN (' . implode(', ', $placeholders) . ')
@@ -254,6 +257,9 @@ class ScheduleJob extends Model
                 'topic_id' => $row['topic_id'] !== null ? (int) $row['topic_id'] : null,
                 'topic_title' => (string) ($row['topic_title'] ?? ''),
                 'is_active' => (int) $row['is_active'],
+                'can_post' => (int) ($row['can_post'] ?? 1),
+                'permission_status' => (string) ($row['permission_status'] ?? 'unknown'),
+                'permission_reason' => $row['permission_reason'] ?? null,
             ];
         }
 

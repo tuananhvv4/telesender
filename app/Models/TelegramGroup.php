@@ -16,6 +16,16 @@ class TelegramGroup extends Model
         'peer_identifier',
         'topic_id',
         'topic_title',
+        'telegram_type',
+        'username',
+        'member_count',
+        'can_post',
+        'permission_status',
+        'permission_reason',
+        'permission_checked_at',
+        'restricted_until',
+        'last_synced_at',
+        'last_seen_at',
         'notes',
         'is_active',
         'created_at',
@@ -51,6 +61,10 @@ class TelegramGroup extends Model
             $whereSql .= ' AND tg.is_active = 1';
         } elseif ($status === 'inactive') {
             $whereSql .= ' AND tg.is_active = 0';
+        } elseif ($status === 'allowed') {
+            $whereSql .= ' AND tg.can_post = 1';
+        } elseif ($status === 'blocked') {
+            $whereSql .= ' AND tg.can_post = 0';
         }
 
         if ($searchQuery !== '') {

@@ -9,8 +9,11 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Models\MessageLabel;
 use App\Models\MessageTemplate;
+use App\Models\TelegramAccount;
 use App\Services\CustomEmojiService;
 use App\Services\PresetService;
+use App\Services\TelegramSavedMessageService;
+use App\Services\TelegramService;
 
 class MessageTemplateController extends Controller
 {
@@ -35,6 +38,7 @@ class MessageTemplateController extends Controller
             'labels' => $this->labels->allByUser($userId, 'name ASC'),
             'templatePresets' => (new PresetService(app()->db()))->templatePresets(),
             'customEmojis' => $this->customEmojiService->pickerLibrary($userId),
+            'telegramAccounts' => (new TelegramAccount())->listForUser($userId),
             'templatePreviewBodies' => $this->previewBodies($templates, $userId),
             'pagination' => $result['pagination'],
             'searchQuery' => $searchQuery,
@@ -44,9 +48,9 @@ class MessageTemplateController extends Controller
     public function store(Request $request): void
     {
         $name = trim((string) $request->input('name'));
-        $body = trim((string) $request->input('body'));
+        $body = (string) $request->input('body');
 
-        if ($name === '' || $body === '') {
+        if ($name === '' || trim($body) === '') {
             $this->redirectWith('/templates', error: 'Template name và nội dung tin nhắn là bắt buộc.');
         }
 
@@ -64,6 +68,8 @@ class MessageTemplateController extends Controller
             'name' => $name,
             'body' => $body,
             'parse_mode' => $parseMode,
+            'mode' => 'text',
+            'origin' => 'manual',
             'is_active' => $request->input('is_active') ? 1 : 0,
             'created_at' => gmdate('Y-m-d H:i:s'),
             'updated_at' => gmdate('Y-m-d H:i:s'),
@@ -81,9 +87,22 @@ class MessageTemplateController extends Controller
         }
 
         $name = trim((string) $request->input('name'));
-        $body = trim((string) $request->input('body'));
+        $body = (string) $request->input('body');
 
-        if ($name === '' || $body === '') {
+        if (($template['mode'] ?? 'text') === 'forward') {
+            if ($name === '') {
+                $this->redirectWith('/templates', error: 'Template name là bắt buộc.');
+            }
+            $this->templates->updateById((int) $template['id'], [
+                'label_id' => $request->input('label_id') ? (int) $request->input('label_id') : null,
+                'name' => $name,
+                'is_active' => $request->input('is_active') ? 1 : 0,
+                'updated_at' => gmdate('Y-m-d H:i:s'),
+            ]);
+            $this->redirectWith('/templates', success: 'Đã cập nhật mẫu forward.');
+        }
+
+        if ($name === '' || trim($body) === '') {
             $this->redirectWith('/templates', error: 'Template name và nội dung là bắt buộc.');
         }
 
@@ -105,6 +124,58 @@ class MessageTemplateController extends Controller
         ]);
 
         $this->redirectWith('/templates', success: 'Đã cập nhật message template.');
+    }
+
+    public function storeForward(Request $request): void
+    {
+        $userId = (int) auth()->id();
+        $account = (new TelegramAccount())->findForUser((int) $request->input('source_account_id'), $userId);
+        $name = trim((string) $request->input('name'));
+
+        if ($account === null || (string) ($account['session_status'] ?? '') !== 'active') {
+            $this->redirectWith('/templates', error: 'Hãy chọn Telegram account đã đăng nhập.');
+        }
+        if ($name === '') {
+            $this->redirectWith('/templates', error: 'Tên mẫu forward là bắt buộc.');
+        }
+
+        try {
+            $message = (new TelegramSavedMessageService(new TelegramService()))->find(
+                $account,
+                (int) $request->input('source_message_id')
+            );
+        } catch (\Throwable $exception) {
+            $this->redirectWith('/templates', error: $exception->getMessage());
+        }
+        if ($message === null) {
+            $this->redirectWith('/templates', error: 'Không còn tìm thấy tin nhắn nguồn trong Saved Messages.');
+        }
+
+        $preview = trim((string) ($message['message_text'] ?? ''));
+        if ($preview === '') {
+            $preview = '[' . (string) ($message['media_type'] ?? 'media') . ']';
+        }
+        $messageId = (int) $message['telegram_message_id'];
+        $this->templates->create([
+            'user_id' => $userId,
+            'label_id' => $request->input('label_id') ? (int) $request->input('label_id') : null,
+            'name' => $name,
+            'body' => $preview,
+            'parse_mode' => 'TEXT',
+            'mode' => 'forward',
+            'source_account_id' => (int) $account['id'],
+            'source_message_id' => $messageId,
+            'source_message_ids_json' => json_encode([$messageId]),
+            'source_preview' => mb_substr($preview, 0, 500),
+            'source_media_type' => $message['media_type'] ?? null,
+            'source_message_date' => $message['telegram_created_at'] ?? null,
+            'origin' => 'manual',
+            'is_active' => $request->input('is_active') ? 1 : 0,
+            'created_at' => gmdate('Y-m-d H:i:s'),
+            'updated_at' => gmdate('Y-m-d H:i:s'),
+        ]);
+
+        $this->redirectWith('/templates', success: 'Đã tạo mẫu forward từ Saved Messages.');
     }
 
     public function delete(Request $request): void

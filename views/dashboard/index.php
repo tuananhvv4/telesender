@@ -1,7 +1,7 @@
-<section class="stack">
-    <div class="topbar">
-        <h1 class="page-title">Tổng quan</h1>
-    </div>
+<section class="stack page-shell page-dashboard">
+    <header class="tc-page-intro tc-page-intro-compact">
+        <div class="tc-page-intro-copy"><div class="tc-eyebrow"><span></span>Workspace Telegram</div><h1>Tổng quan</h1><p>Theo dõi nhanh tài khoản, nội dung, lịch gửi và hoạt động mới nhất.</p></div>
+    </header>
 
     <?php if (!empty($isSuperAdmin)): ?>
         <div class="grid grid-4">

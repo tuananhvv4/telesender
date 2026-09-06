@@ -13,25 +13,25 @@ foreach ($labels as $label) {
     ];
 }
 ?>
-<section class="stack">
-    <div class="topbar">
-        <h1 class="page-title">Nhãn tin nhắn</h1>
-        <div class="inline-actions">
+<section class="stack page-shell page-labels">
+    <header class="tc-page-intro tc-page-intro-compact">
+        <div class="tc-page-intro-copy"><div class="tc-eyebrow"><span></span>Phân loại nội dung</div><h1>Nhãn tin nhắn</h1><p>Tổ chức thư viện mẫu bằng các nhãn ngắn gọn và dễ nhận biết.</p></div>
+        <div class="tc-page-actions">
             <button class="button primary" type="button" id="open_label_create">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 Tạo nhãn mới
             </button>
         </div>
-    </div>
+    </header>
 
-    <section class="panel listing-panel" data-live-region="labels-panel">
+    <section class="panel listing-panel tc-list-panel" data-live-region="labels-panel">
         <script type="application/json" data-label-records><?= json_encode($labelRecords, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
         <div class="panel-header">
-            <h2 class="panel-title">Danh sách nhãn</h2>
+            <div><div class="tc-section-eyebrow">Labels</div><h2 class="panel-title">Danh sách nhãn</h2><p class="panel-copy">Màu sắc và slug dùng chung cho các mẫu tin.</p></div>
         </div>
         <div class="panel-body list listing-body listing-card-grid label-listing-grid">
             <?php foreach ($labels as $label): ?>
-                <article class="list-item entity-list-item label-library-item">
+                <article class="list-item entity-list-item label-library-item tc-label-row">
                     <div class="inline-actions">
                         <span class="badge" style="background: <?= e($label['color']) ?>20; color: <?= e($label['color']) ?>;">
                             <?= e($label['name']) ?>
@@ -39,11 +39,11 @@ foreach ($labels as $label) {
                         <span class="small mono"><?= e($label['slug']) ?></span>
                     </div>
                     <div class="inline-actions">
-                        <button class="button secondary" type="button" data-label-edit="<?= e((string) $label['id']) ?>">Sửa</button>
+                        <button class="tc-icon-button" type="button" data-label-edit="<?= e((string) $label['id']) ?>" title="Sửa nhãn" aria-label="Sửa nhãn"><i class="fa-solid fa-pen"></i></button>
                         <form method="post" action="<?= e(url('/labels/delete')) ?>" data-ajax-form data-ajax-refresh="labels-panel">
                             <?= csrf_field() ?>
                             <input type="hidden" name="id" value="<?= e((string) $label['id']) ?>">
-                            <button class="button danger" type="submit">Xóa</button>
+                            <button class="tc-icon-button danger" type="submit" title="Xóa nhãn" aria-label="Xóa nhãn"><i class="fa-regular fa-trash-can"></i></button>
                         </form>
                     </div>
                 </article>

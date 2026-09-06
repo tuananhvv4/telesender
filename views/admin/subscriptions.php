@@ -30,15 +30,10 @@ $remainingLabel = static function (array $user): string {
     return (int) $days . ' ngày';
 };
 ?>
-<section class="stack">
-    <div class="topbar">
-        <div>
-            <h1 class="page-title">Quản lý hạn sử dụng</h1>
-            <p class="page-subtitle">Theo dõi ngày hết hạn, gia hạn thủ công hoặc trừ ngày dùng của từng admin con. Mọi thay đổi đều được lưu lịch sử để đối soát.</p>
-        </div>
-    </div>
+<section class="stack page-shell page-admin-subscriptions">
+    <header class="tc-page-intro tc-page-intro-compact"><div class="tc-page-intro-copy"><div class="tc-eyebrow"><span></span>Subscription</div><h1>Quản lý hạn sử dụng</h1><p>Theo dõi, gia hạn và đối soát thời gian sử dụng của từng admin con.</p></div></header>
 
-    <section class="panel listing-panel" data-live-region="admin-subscriptions-panel">
+    <section class="panel listing-panel tc-list-panel" data-live-region="admin-subscriptions-panel">
         <div class="panel-header">
             <h2 class="panel-title">Danh sách hạn dùng</h2>
             <form class="toolbar-form" method="get" action="<?= e(url('/admin/subscriptions')) ?>">

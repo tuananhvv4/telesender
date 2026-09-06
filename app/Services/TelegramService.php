@@ -78,6 +78,139 @@ class TelegramService
         return is_array($result) ? $result : ['result' => $result];
     }
 
+    public function forwardSavedMessages(
+        array $account,
+        string $peer,
+        array $messageIds,
+        ?int $topicId = null
+    ): array {
+        $api = $this->client($account);
+        $api->start();
+        $messageIds = array_values(array_unique(array_filter(
+            array_map('intval', $messageIds),
+            static fn (int $id): bool => $id > 0
+        )));
+
+        if ($messageIds === []) {
+            throw new RuntimeException('Mẫu forward không còn message nguồn hợp lệ.');
+        }
+
+        $source = $api->messages->getMessages(
+            id: array_map(static fn (int $id): array => ['_' => 'inputMessageID', 'id' => $id], $messageIds)
+        );
+        $availableIds = [];
+        foreach ((array) ($source['messages'] ?? []) as $message) {
+            if (is_array($message) && ($message['_'] ?? '') !== 'messageEmpty' && isset($message['id'])) {
+                $availableIds[] = (int) $message['id'];
+            }
+        }
+
+        sort($messageIds);
+        sort($availableIds);
+        if ($availableIds !== $messageIds) {
+            throw new RuntimeException('Tin nhắn nguồn trong Saved Messages đã bị xóa hoặc không còn truy cập được.');
+        }
+
+        $topMessageId = $topicId !== null && $topicId > 1 ? $topicId : null;
+        $result = $api->messages->forwardMessages(
+            from_peer: 'me',
+            id: $messageIds,
+            random_id: array_map(
+                static fn (): int => random_int(1, PHP_INT_MAX),
+                $messageIds
+            ),
+            to_peer: $peer,
+            top_msg_id: $topMessageId,
+            drop_author: false
+        );
+
+        return is_array($result) ? $result : ['result' => $result];
+    }
+
+    public function getSavedMessagesPage(array $account, int $offsetId = 0, int $limit = 30): array
+    {
+        return $this->getHistoryPage($account, 'me', $offsetId, $limit);
+    }
+
+    public function getSavedMessagesByIds(array $account, array $messageIds): array
+    {
+        $api = $this->client($account);
+        $api->start();
+        $messageIds = array_values(array_unique(array_filter(array_map('intval', $messageIds))));
+        $result = $api->messages->getMessages(
+            id: array_map(static fn (int $id): array => ['_' => 'inputMessageID', 'id' => $id], $messageIds)
+        );
+
+        return $this->decorateInboxMessages($api, is_array($result) ? $result : []);
+    }
+
+    public function inspectPostingPermission(array $account, string $peer, ?int $topicId = null): array
+    {
+        $api = $this->client($account);
+        $api->start();
+
+        try {
+            $info = $api->getInfo($peer);
+        } catch (\Throwable $exception) {
+            return $this->permissionFromException($exception);
+        }
+
+        $type = (string) ($info['type'] ?? 'unknown');
+        $chat = is_array($info['Chat'] ?? null) ? $info['Chat'] : [];
+        $permission = $this->permissionFromChat($chat, $type);
+        $permission['telegram_type'] = $type;
+        $permission['username'] = $this->normalizeUsername($chat['username'] ?? null);
+        $permission['member_count'] = isset($chat['participants_count']) ? (int) $chat['participants_count'] : null;
+
+        if (!$permission['can_post'] || $topicId === null || $topicId <= 1 || !(bool) ($chat['forum'] ?? false)) {
+            return $permission;
+        }
+
+        try {
+            $topics = $api->messages->getForumTopics(
+                peer: $peer,
+                offset_date: 0,
+                offset_id: 0,
+                offset_topic: 0,
+                limit: 100
+            );
+            foreach ((array) ($topics['topics'] ?? []) as $topic) {
+                if (!is_array($topic) || (int) ($topic['id'] ?? 0) !== $topicId) {
+                    continue;
+                }
+                if ((bool) ($topic['hidden'] ?? false)) {
+                    return array_merge($permission, [
+                        'can_post' => false,
+                        'status' => 'topic_hidden',
+                        'reason' => 'Topic này đang bị ẩn trên Telegram.',
+                    ]);
+                }
+                $adminRights = is_array($chat['admin_rights'] ?? null) ? $chat['admin_rights'] : [];
+                $canManageTopics = (bool) ($chat['creator'] ?? false) || (bool) ($adminRights['manage_topics'] ?? false);
+                if ((bool) ($topic['closed'] ?? false) && !$canManageTopics) {
+                    return array_merge($permission, [
+                        'can_post' => false,
+                        'status' => 'topic_closed',
+                        'reason' => 'Topic này đang đóng và account không có quyền gửi.',
+                    ]);
+                }
+
+                return $permission;
+            }
+
+            return array_merge($permission, [
+                'status' => 'unknown',
+                'reason' => 'Chưa tìm thấy topic trong trang dữ liệu hiện tại; sẽ xác nhận lại khi gửi.',
+            ]);
+        } catch (\Throwable) {
+            // A transient topic-list failure must not overwrite a known group-level permission.
+            return array_merge($permission, [
+                'status' => 'unknown',
+                'reason' => 'Chưa kiểm tra lại được quyền của topic; sẽ thử lại trước lúc gửi.',
+            ]);
+        }
+    }
+
     public function getForumTopics(array $account, string $peer): array
     {
         $api = $this->client($account);
@@ -139,7 +272,7 @@ class TelegramService
             $type = (string) ($info['type'] ?? '');
             $chat = is_array($info['Chat'] ?? null) ? $info['Chat'] : [];
 
-            if (!in_array($type, [MadelineProtoApi::PEER_TYPE_GROUP, MadelineProtoApi::PEER_TYPE_SUPERGROUP], true)) {
+            if (!in_array($type, [MadelineProtoApi::PEER_TYPE_GROUP, MadelineProtoApi::PEER_TYPE_SUPERGROUP, MadelineProtoApi::PEER_TYPE_CHANNEL], true)) {
                 continue;
             }
 
@@ -147,9 +280,11 @@ class TelegramService
                 continue;
             }
 
-            if ((bool) ($chat['left'] ?? false) || (bool) ($chat['deactivated'] ?? false) || (bool) ($chat['broadcast'] ?? false) || (bool) ($chat['monoforum'] ?? false)) {
+            if ((bool) ($chat['left'] ?? false) || (bool) ($chat['deactivated'] ?? false) || (bool) ($chat['monoforum'] ?? false)) {
                 continue;
             }
+
+            $permission = $this->permissionFromChat($chat, $type);
 
             $title = trim((string) ($chat['title'] ?? ''));
             $username = $this->normalizeUsername($chat['username'] ?? null);
@@ -174,6 +309,10 @@ class TelegramService
                 'public_link' => $username !== null ? 'https://t.me/' . $username : null,
                 'invite_link' => $inviteLink,
                 'participants_count' => isset($chat['participants_count']) ? (int) $chat['participants_count'] : null,
+                'can_post' => (bool) $permission['can_post'],
+                'permission_status' => (string) $permission['status'],
+                'permission_reason' => $permission['reason'],
+                'restricted_until' => $permission['restricted_until'],
             ];
         }
 
@@ -536,6 +675,76 @@ class TelegramService
     {
         $link = trim((string) $value);
         return $link !== '' ? $link : null;
+    }
+
+    private function permissionFromChat(array $chat, string $type): array
+    {
+        if ((bool) ($chat['left'] ?? false)) {
+            return $this->permissionResult(false, 'account_left', 'Account đã rời khỏi cuộc trò chuyện này.');
+        }
+        if ((bool) ($chat['deactivated'] ?? false)) {
+            return $this->permissionResult(false, 'unavailable', 'Nhóm hoặc kênh này đã ngừng hoạt động.');
+        }
+
+        $creator = (bool) ($chat['creator'] ?? false);
+        $adminRights = is_array($chat['admin_rights'] ?? null) ? $chat['admin_rights'] : [];
+        $bannedRights = is_array($chat['banned_rights'] ?? null) ? $chat['banned_rights'] : [];
+        $defaultBannedRights = is_array($chat['default_banned_rights'] ?? null) ? $chat['default_banned_rights'] : [];
+
+        if ((bool) ($bannedRights['send_messages'] ?? false)) {
+            $until = (int) ($bannedRights['until_date'] ?? 0);
+            return $this->permissionResult(
+                false,
+                $until > time() ? 'temporarily_restricted' : 'permission_denied',
+                $until > time() ? 'Telegram đang giới hạn quyền gửi của account tới thời điểm đã ghi nhận.' : 'Account không có quyền gửi tin nhắn.',
+                $until > time() ? gmdate('Y-m-d H:i:s', $until) : null
+            );
+        }
+
+        if ((bool) ($chat['broadcast'] ?? false) || $type === MadelineProtoApi::PEER_TYPE_CHANNEL) {
+            $canPost = $creator || (bool) ($adminRights['post_messages'] ?? false);
+            return $this->permissionResult(
+                $canPost,
+                $canPost ? 'allowed' : 'permission_denied',
+                $canPost ? null : 'Account cần quyền đăng bài của quản trị viên trên kênh.'
+            );
+        }
+
+        $isAdmin = $creator || $adminRights !== [];
+        if ((bool) ($defaultBannedRights['send_messages'] ?? false) && !$isAdmin) {
+            return $this->permissionResult(false, 'permission_denied', 'Nhóm đang chặn thành viên thường gửi tin nhắn.');
+        }
+
+        return $this->permissionResult(true, 'allowed', null);
+    }
+
+    private function permissionFromException(\Throwable $exception): array
+    {
+        $message = strtoupper($exception->getMessage());
+        if (str_contains($message, 'TOPIC_CLOSED')) {
+            return $this->permissionResult(false, 'topic_closed', 'Topic này đang đóng trên Telegram.');
+        }
+        if (str_contains($message, 'CHAT_WRITE_FORBIDDEN') || str_contains($message, 'USER_BANNED_IN_CHANNEL')) {
+            return $this->permissionResult(false, 'permission_denied', 'Telegram từ chối quyền đăng của account vào đích này.');
+        }
+        if (str_contains($message, 'CHANNEL_PRIVATE') || str_contains($message, 'PEER_ID_INVALID')) {
+            return $this->permissionResult(false, 'unavailable', 'Không còn truy cập được nhóm, kênh hoặc topic này.');
+        }
+
+        return $this->permissionResult(false, 'unknown', 'Chưa kiểm tra được quyền đăng: ' . $exception->getMessage());
+    }
+
+    private function permissionResult(bool $canPost, string $status, ?string $reason, ?string $restrictedUntil = null): array
+    {
+        return [
+            'can_post' => $canPost,
+            'status' => $status,
+            'reason' => $reason,
+            'restricted_until' => $restrictedUntil,
+            'telegram_type' => null,
+            'username' => null,
+            'member_count' => null,
+        ];
     }
 
     private function decorateInboxMessages(object $api, array $result): array

@@ -3,23 +3,50 @@
 declare(strict_types=1);
 
 $logPreviewRecords = [];
+$logCounts = ['success' => 0, 'warning' => 0, 'error' => 0, 'review' => 0];
 
 foreach ($logs as $log) {
     $logPreviewRecords[(int) $log['id']] = [
         'body' => (string) ($log['rendered_message_body'] ?? $log['message_preview'] ?? ''),
         'parse_mode' => (string) ($log['message_parse_mode'] ?? 'HTML'),
     ];
+    $logStatus = (string) ($log['status'] ?? 'failed');
+    if ($logStatus === 'success') {
+        $logCounts['success']++;
+    } elseif (in_array($logStatus, ['processing', 'guarded'], true)) {
+        $logCounts['warning']++;
+    } else {
+        $logCounts['error']++;
+    }
+    if (!empty($log['safety_override_used']) || $logStatus === 'guarded') {
+        $logCounts['review']++;
+    }
 }
 ?>
-<section class="stack">
-    <div class="topbar">
-        <h1 class="page-title">Nhật ký gửi tin</h1>
+<section class="stack page-shell page-logs">
+    <header class="tc-page-intro tc-page-intro-compact">
+        <div class="tc-page-intro-copy">
+            <div class="tc-eyebrow"><span></span>Truy vết hoạt động</div>
+            <h1>Nhật ký gửi tin</h1>
+            <p>Theo dõi kết quả gửi, cảnh báo an toàn và ngữ cảnh kỹ thuật của từng hoạt động.</p>
+        </div>
+    </header>
+
+    <div class="tc-metric-grid tc-metric-grid-4">
+        <article class="tc-metric-card"><span class="tc-metric-icon green"><i class="fa-solid fa-circle-check"></i></span><div><strong><?= e((string) $logCounts['success']) ?></strong><span>Thành công</span></div></article>
+        <article class="tc-metric-card"><span class="tc-metric-icon amber"><i class="fa-solid fa-triangle-exclamation"></i></span><div><strong><?= e((string) $logCounts['warning']) ?></strong><span>Cảnh báo</span></div></article>
+        <article class="tc-metric-card"><span class="tc-metric-icon red"><i class="fa-solid fa-circle-xmark"></i></span><div><strong><?= e((string) $logCounts['error']) ?></strong><span>Thất bại</span></div></article>
+        <article class="tc-metric-card"><span class="tc-metric-icon orange"><i class="fa-solid fa-shield-halved"></i></span><div><strong><?= e((string) $logCounts['review']) ?></strong><span>Cần xem lại</span></div></article>
     </div>
 
-    <section class="panel listing-panel">
+    <section class="panel listing-panel tc-list-panel">
         <script type="application/json" data-log-preview-records><?= json_encode($logPreviewRecords, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
         <div class="panel-header">
-            <h2 class="panel-title">Lịch sử gửi tin</h2>
+            <div>
+                <div class="tc-section-eyebrow">Audit trail</div>
+                <h2 class="panel-title">Hoạt động gần đây</h2>
+                <p class="panel-copy">Mới nhất trước · theo múi giờ workspace</p>
+            </div>
             <form class="toolbar-form" method="get" action="<?= e(url('/logs')) ?>">
                 <?php if ((int) request()->query('per_page', 0) > 0): ?>
                     <input type="hidden" name="per_page" value="<?= e((string) request()->query('per_page')) ?>">
@@ -33,7 +60,7 @@ foreach ($logs as $log) {
                 </div>
             </form>
         </div>
-        <div class="panel-body logs-feed listing-body">
+        <div class="panel-body logs-feed listing-body tc-log-list">
             <?php foreach ($logs as $log): ?>
                 <?php
                 $statusLabel = match ((string) $log['status']) {
@@ -51,10 +78,13 @@ foreach ($logs as $log) {
                 $messagePreview = trim((string) ($log['message_preview'] ?? ''));
                 $templateName = trim((string) ($log['template_name'] ?? ''));
                 ?>
-                <article class="log-card">
-                    <div class="log-card-head">
-                        <div class="inline-actions">
-                            <span class="badge <?= e($statusClass) ?>"><?= e($statusLabel) ?></span>
+                <article class="log-card tc-log-row">
+                    <button class="tc-log-summary" type="button" data-log-toggle aria-expanded="false">
+                        <span class="tc-log-status-icon <?= e($statusClass) ?>"><i class="fa-solid <?= $statusClass === 'success' ? 'fa-check' : ($statusClass === 'danger' ? 'fa-xmark' : 'fa-triangle-exclamation') ?>" aria-hidden="true"></i></span>
+                        <span class="tc-log-summary-main">
+                            <span class="tc-log-title-line">
+                                <strong><?= e($templateName !== '' ? $templateName : 'Mẫu đã xóa') ?></strong>
+                                <span class="badge <?= e($statusClass) ?>"><?= e($statusLabel) ?></span>
                             <?php if (!empty($log['safety_mode_snapshot'])): ?>
                                 <span class="badge <?= (string) $log['safety_mode_snapshot'] === 'risk_accepted' ? 'danger' : ((string) $log['safety_mode_snapshot'] === 'elevated' ? 'warning' : 'success') ?>">
                                     <?= e(safety_mode_label((string) $log['safety_mode_snapshot'])) ?>
@@ -63,29 +93,25 @@ foreach ($logs as $log) {
                             <?php if (!empty($log['safety_override_used'])): ?>
                                 <span class="badge danger">Đã dùng risk override</span>
                             <?php endif; ?>
-                            <span class="log-meta-pill"><?= e(fmt_datetime($log['sent_at'])) ?></span>
-                            <!-- <span class="log-meta-pill mono"><?= e($log['request_id']) ?></span> -->
-                        </div>
-                        <?php if (!empty($log['label_name'])): ?>
-                            <span class="badge info"><?= e($log['label_name']) ?></span>
-                        <?php endif; ?>
-                    </div>
+                                <?php if (!empty($log['label_name'])): ?><span class="badge info"><?= e($log['label_name']) ?></span><?php endif; ?>
+                            </span>
+                            <span class="tc-log-message"><?= e(!empty($log['error_message']) ? dispatch_error_message((string) $log['error_message']) : ($messagePreview !== '' ? mb_substr(strip_tags($messagePreview), 0, 150) : 'Hoạt động gửi tin đã được ghi nhận.')) ?></span>
+                            <span class="tc-log-meta"><span><i class="fa-regular fa-clock"></i><?= e(fmt_datetime($log['sent_at'])) ?></span><span><i class="fa-regular fa-user"></i><?= e($log['account_name'] ?? 'Không xác định') ?></span><span><i class="fa-solid fa-location-dot"></i><?= e($log['group_title'] ?? 'Không xác định') ?></span></span>
+                        </span>
+                        <i class="fa-solid fa-chevron-down tc-log-chevron" aria-hidden="true"></i>
+                    </button>
 
-                    <?php if (!empty($log['error_message'])): ?>
-                        <div class="log-alert danger"><?= e(dispatch_error_message((string) $log['error_message'])) ?></div>
-                    <?php endif; ?>
-
-                    <div class="log-card-grid">
-                        <section class="log-card-section log-card-main">
-                            <div class="log-section-label">Mẫu tin</div>
-                            <h3 class="log-title"><?= e($templateName !== '' ? $templateName : 'Mẫu đã xóa') ?></h3>
+                    <div class="tc-log-details" data-log-details hidden>
+                        <div class="tc-detail-grid">
+                        <section class="tc-detail-card">
+                            <div class="log-section-label">Nội dung đã gửi</div>
                             <div class="log-preview" data-log-message-preview="<?= e((string) $log['id']) ?>">
                                 <?= nl2br(e($messagePreview !== '' ? strip_tags($messagePreview) : 'Không có nội dung xem trước.')) ?>
                             </div>
                         </section>
 
-                        <section class="log-card-section log-card-target">
-                            <div class="log-section-label">Đích gửi</div>
+                        <section class="tc-detail-card">
+                            <div class="log-section-label">Ngữ cảnh gửi</div>
                             <div class="log-kv">
                                 <span class="log-kv-label">Tài khoản</span>
                                 <strong><?= e($log['account_name'] ?? 'Không xác định') ?></strong>
@@ -106,6 +132,13 @@ foreach ($logs as $log) {
                                 </span>
                             </div>
                         <?php endif; ?>
+                        </section>
+                        </div>
+                        <section class="tc-detail-card tc-log-technical">
+                            <div class="log-section-label">Thông tin kỹ thuật</div>
+                            <div class="log-kv"><span class="log-kv-label">Request ID</span><span class="mono"><?= e($log['request_id']) ?></span></div>
+                            <div class="log-kv"><span class="log-kv-label">Trạng thái</span><span><?= e($statusLabel) ?></span></div>
+                            <?php if (!empty($log['error_message'])): ?><div class="log-alert danger"><?= e(dispatch_error_message((string) $log['error_message'])) ?></div><?php endif; ?>
                         </section>
                     </div>
                 </article>
@@ -132,6 +165,16 @@ document.addEventListener('DOMContentLoaded', () => {
         'preview_url' => url('/custom-emojis/preview?id=' . (int) $emoji['id']),
     ], $customEmojis), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const emojiMap = new Map(customEmojiLibrary.map((emoji) => [String(emoji.slug).toLowerCase(), emoji]));
+
+    document.querySelectorAll('[data-log-toggle]').forEach((toggle) => {
+        toggle.addEventListener('click', () => {
+            const details = toggle.parentElement?.querySelector('[data-log-details]');
+            if (!(details instanceof HTMLElement)) return;
+            const expanded = toggle.getAttribute('aria-expanded') === 'true';
+            toggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+            details.hidden = expanded;
+        });
+    });
 
     function escapeHtml(value) {
         return String(value)

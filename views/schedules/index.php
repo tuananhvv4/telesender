@@ -8,6 +8,7 @@ $scheduleTypeLabels = [
     'daily_times' => 'Mỗi ngày theo giờ',
     'weekly_times' => 'Theo ngày trong tuần',
     'advanced' => 'Nâng cao',
+    'one_time' => 'Gửi một lần',
 ];
 $scheduleRecords = [];
 
@@ -23,24 +24,29 @@ foreach ($schedules as $schedule) {
     ];
 }
 ?>
-<section class="stack">
-    <div class="topbar">
-        <h1 class="page-title">Lịch gửi</h1>
-        <div class="inline-actions">
+<section class="stack page-shell page-schedules">
+    <header class="tc-page-intro tc-page-intro-compact">
+        <div class="tc-page-intro-copy">
+            <div class="tc-eyebrow"><span></span>Điều phối chiến dịch</div>
+            <h1>Lịch gửi</h1>
+            <p>Quản lý nội dung, đích gửi, nhịp chạy và trạng thái của từng chiến dịch.</p>
+        </div>
+        <div class="tc-page-actions">
             <button class="button primary" type="button" id="open_schedule_create">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 Tạo lịch gửi
             </button>
         </div>
-    </div>
+    </header>
 
     <div data-live-region="schedules-shell">
     <script type="application/json" data-schedule-records><?= json_encode($scheduleRecords, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
-    <section class="panel listing-panel">
+    <section class="panel listing-panel tc-list-panel">
         <div class="panel-header">
             <div>
+                <div class="tc-section-eyebrow">Campaigns</div>
                 <h2 class="panel-title">Danh sách lịch gửi</h2>
-                <p class="panel-copy">Lọc theo tài khoản, mẫu tin, trạng thái hoặc từ khóa để quản lý danh sách lịch gửi lớn dễ hơn.</p>
+                <p class="panel-copy">Theo dõi tiến độ và thao tác trên từng chiến dịch.</p>
             </div>
 
             <form class="toolbar-form" method="get" action="<?= e(url('/schedules')) ?>" data-schedule-filter-form>
@@ -70,6 +76,7 @@ foreach ($schedules as $schedule) {
                         <option value="">Mọi trạng thái</option>
                         <option value="active" <?= ($selectedStatus ?? '') === 'active' ? 'selected' : '' ?>>Đang chạy</option>
                         <option value="paused" <?= ($selectedStatus ?? '') === 'paused' ? 'selected' : '' ?>>Tạm dừng</option>
+                        <option value="completed" <?= ($selectedStatus ?? '') === 'completed' ? 'selected' : '' ?>>Đã hoàn tất</option>
                     </select>
 
                     <input class="input" type="text" name="q" value="<?= e($searchQuery ?? '') ?>" placeholder="Tìm theo mẫu tin, tài khoản, nhóm, topic, cron, timezone...">
@@ -80,20 +87,7 @@ foreach ($schedules as $schedule) {
                 </div>
             </form>
         </div>
-        <div class="panel-body table-wrap listing-body">
-            <table class="data-table responsive-data-table">
-                <thead>
-                    <tr>
-                        <th>Mẫu tin</th>
-                        <th>Tài khoản / Nhóm</th>
-                        <th>Lịch chạy</th>
-                        <th>Lần chạy tới</th>
-                        <th>Trạng thái</th>
-                        <th>An toàn</th>
-                        <th>Hành động</th>
-                    </tr>
-                </thead>
-                <tbody data-schedule-rows>
+        <div class="panel-body listing-body tc-schedule-list" data-schedule-rows>
                 <?php foreach ($schedules as $schedule): ?>
                     <?php
                     $analysis = $scheduleAnalyses[(int) $schedule['id']] ?? ['risk' => 'safe', 'message' => '', 'runs_per_day' => 0, 'min_gap_minutes' => null];
@@ -113,19 +107,27 @@ foreach ($schedules as $schedule) {
                         'high' => 'Khá dày',
                         default => 'Quá dày',
                     };
+                    $statusBadgeClass = $schedule['status'] === 'active' ? 'success' : ($schedule['status'] === 'completed' ? 'info' : 'warning');
+                    $statusLabel = $schedule['status'] === 'active' ? 'Đang chạy' : ($schedule['status'] === 'completed' ? 'Đã hoàn tất' : 'Tạm dừng');
                     ?>
-                    <tr data-schedule-row="<?= e((string) $schedule['id']) ?>">
-                        <td data-label="Mẫu tin">
-                            <strong><?= e($schedule['template_name']) ?></strong>
-                            <div style="margin-top:8px;">
+                    <article class="tc-schedule-row" data-schedule-row="<?= e((string) $schedule['id']) ?>">
+                        <div class="tc-schedule-summary">
+                            <span class="tc-record-icon"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i></span>
+                            <div class="tc-record-main">
+                            <div class="tc-record-title-line"><strong><?= e($schedule['template_name']) ?></strong>
                                 <span class="badge info"><?= e($scheduleTypeLabels[(string) ($schedule['schedule_type'] ?? 'advanced')] ?? 'Nâng cao') ?></span>
+                                <span class="badge <?= e($statusBadgeClass) ?>" data-schedule-status-badge><?= e($statusLabel) ?></span>
                             </div>
+                            <div class="small muted"><?= e($summary) ?> · <?= e($schedule['timezone']) ?></div>
                             <?php if (!empty($schedule['last_error'])): ?>
                                 <div class="small" style="color:<?= $queueNotice ? '#0f766e' : '#b91c1c' ?>;" data-schedule-error><?= e(dispatch_error_message((string) $schedule['last_error'])) ?></div>
                             <?php endif; ?>
-                        </td>
-                        <td data-label="Tài khoản / Nhóm">
-                            <div><?= e($schedule['account_name']) ?></div>
+                            </div>
+                        </div>
+                        <div class="tc-schedule-meta-grid">
+                        <div class="tc-schedule-meta">
+                            <span>Tài khoản / Nhóm</span>
+                            <strong><?= e($schedule['account_name']) ?></strong>
                             <div class="schedule-target-list">
                                 <?php foreach ((array) ($schedule['target_groups'] ?? []) as $targetGroup): ?>
                                     <div class="small muted schedule-target-item">
@@ -135,37 +137,41 @@ foreach ($schedules as $schedule) {
                                         <?php elseif (!empty($targetGroup['topic_id'])): ?>
                                             · Topic ID: <?= e((string) $targetGroup['topic_id']) ?>
                                         <?php endif; ?>
+                                        <?php if (!(bool) ($targetGroup['can_post'] ?? true)): ?>
+                                            · <span class="badge danger" title="<?= e((string) ($targetGroup['permission_reason'] ?? 'Không có quyền đăng')) ?>">Bị chặn đăng</span>
+                                        <?php endif; ?>
                                     </div>
                                 <?php endforeach; ?>
                             </div>
                             <?php if ((int) ($schedule['group_count'] ?? 1) > 1): ?>
                                 <span class="badge info schedule-target-count"><?= e((string) $schedule['group_count']) ?> nhóm</span>
                             <?php endif; ?>
-                        </td>
-                        <td data-label="Lịch chạy">
-                            <div><?= e($summary) ?></div>
-                            <div class="small muted">Múi giờ: <?= e($schedule['timezone']) ?></div>
+                        </div>
+                        <div class="tc-schedule-meta">
+                            <span>Tần suất</span>
+                            <strong><?= e((string) $analysis['runs_per_day']) ?> lần/ngày</strong>
                             <div class="small muted"><?= e((string) $analysis['runs_per_day']) ?> lần/ngày · <?= e($analysis['min_gap_minutes'] !== null ? (string) $analysis['min_gap_minutes'] . ' phút/lần' : 'không xác định') ?></div>
-                        </td>
-                        <td data-label="Lần chạy tới">
-                            <div data-schedule-next-run><?= e(fmt_datetime($schedule['next_run_at'])) ?></div>
+                        </div>
+                        <div class="tc-schedule-meta">
+                            <span>Lần chạy tới</span>
+                            <strong data-schedule-next-run><?= e(fmt_datetime($schedule['next_run_at'])) ?></strong>
                             <div class="small muted">Lần chạy gần nhất: <?= e(fmt_datetime($schedule['last_run_at'])) ?></div>
-                        </td>
-                        <td data-label="Trạng thái" data-schedule-status-cell>
-                            <span class="badge <?= $schedule['status'] === 'active' ? 'success' : 'warning' ?>" data-schedule-status-badge><?= e($schedule['status'] === 'active' ? 'Đang chạy' : 'Tạm dừng') ?></span>
+                            <span data-schedule-status-cell hidden></span>
                             <?php if ($queueNotice): ?>
                                 <div style="margin-top:8px;" data-schedule-queue-notice>
                                     <span class="badge info">Đang xếp hàng</span>
                                 </div>
                             <?php endif; ?>
-                        </td>
-                        <td data-label="An toàn">
+                        </div>
+                        <div class="tc-schedule-meta">
+                            <span>Mức an toàn</span>
                             <span class="badge <?= e($riskBadgeClass) ?>"><?= e($riskLabel) ?></span>
                             <div class="small muted" style="margin-top: 6px;"><?= e($analysis['message']) ?></div>
-                        </td>
-                        <td data-label="Hành động">
-                            <div class="inline-actions">
-                                <button class="button secondary" type="button" data-schedule-edit="<?= e((string) $schedule['id']) ?>">Sửa</button>
+                        </div>
+                        </div>
+                        <div class="tc-schedule-actions">
+                                <?php if (($schedule['delivery_mode'] ?? 'recurring') !== 'once'): ?>
+                                <button class="button secondary" type="button" data-schedule-edit="<?= e((string) $schedule['id']) ?>"><i class="fa-solid fa-pen"></i>Sửa</button>
                                 <form
                                     method="post"
                                     action="<?= e(url('/schedules/send-now')) ?>"
@@ -188,26 +194,22 @@ foreach ($schedules as $schedule) {
                                     <input type="hidden" name="id" value="<?= e((string) $schedule['id']) ?>">
                                     <button class="button accent" type="submit" data-schedule-toggle-button data-loading-text="Đang cập nhật..."><?= $schedule['status'] === 'active' ? 'Tạm dừng' : 'Tiếp tục' ?></button>
                                 </form>
+                                <?php endif; ?>
                                 <form method="post" action="<?= e(url('/schedules/delete')) ?>" data-schedule-delete-form>
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="id" value="<?= e((string) $schedule['id']) ?>">
                                     <button class="button danger" type="submit" data-loading-text="Đang xóa...">Xóa</button>
                                 </form>
-                            </div>
-                        </td>
-                    </tr>
+                        </div>
+                    </article>
                 <?php endforeach; ?>
                 <?php if ($schedules === []): ?>
-                    <tr class="responsive-table-empty">
-                        <td colspan="7" class="muted">
+                    <div class="tc-empty-state muted">
                             <?= (($searchQuery ?? '') !== '' || (int) ($selectedAccountId ?? 0) > 0 || (int) ($selectedTemplateId ?? 0) > 0 || ($selectedStatus ?? '') !== '')
                                 ? 'Không có lịch gửi nào khớp với bộ lọc hiện tại.'
                                 : 'Chưa có lịch gửi nào.' ?>
-                        </td>
-                    </tr>
+                    </div>
                 <?php endif; ?>
-                </tbody>
-            </table>
         </div>
         <div class="panel-body" style="padding-top: 0;">
             <?php $perPageOptions = [10, 15, 20, 30, 50]; ?>
@@ -573,7 +575,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        currentBody.querySelectorAll('tr:not([data-schedule-row])').forEach((row) => row.remove());
+        currentBody.querySelectorAll('.tc-empty-state').forEach((emptyState) => emptyState.remove());
 
         for (const sourceRow of desiredRows) {
             const rowId = String(sourceRow.getAttribute('data-schedule-row') || '');
@@ -593,7 +595,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (desiredRows.length === 0) {
-            const emptyRow = nextBody.querySelector('tr');
+            const emptyRow = nextBody.querySelector('.tc-empty-state');
 
             if (emptyRow) {
                 currentBody.appendChild(document.importNode(emptyRow, true));

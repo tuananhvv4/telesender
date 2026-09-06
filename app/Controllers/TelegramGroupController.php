@@ -11,6 +11,7 @@ use App\Models\TelegramAccount;
 use App\Models\TelegramGroup;
 use App\Models\ScheduleJob;
 use App\Services\TelegramGroupDialogCache;
+use App\Services\TelegramPostingPermissionService;
 use App\Services\TelegramService;
 use RuntimeException;
 
@@ -277,6 +278,16 @@ class TelegramGroupController extends Controller
                     'peer_identifier' => $peerIdentifier,
                     'topic_id' => null,
                     'topic_title' => null,
+                    'telegram_type' => $dialog['telegram_type'],
+                    'username' => $dialog['username'],
+                    'member_count' => $dialog['member_count'],
+                    'can_post' => $dialog['can_post'] ? 1 : 0,
+                    'permission_status' => $dialog['permission_status'],
+                    'permission_reason' => $dialog['permission_reason'],
+                    'permission_checked_at' => $now,
+                    'restricted_until' => $dialog['restricted_until'],
+                    'last_synced_at' => $now,
+                    'last_seen_at' => $now,
                     'notes' => null,
                     'is_active' => 1,
                     'created_at' => $now,
@@ -309,6 +320,32 @@ class TelegramGroupController extends Controller
         }
 
         $this->redirectWith('/groups', success: 'Các nhóm đã chọn đã tồn tại sẵn, không cần import thêm.');
+    }
+
+    public function syncPermissions(Request $request): void
+    {
+        $userId = (int) auth()->id();
+        $accountId = (int) $request->input('telegram_account_id');
+        $account = $this->ownedAccount($accountId, $userId);
+        $this->ensureReadyAccountSession($account);
+        $service = new TelegramPostingPermissionService(app()->db(), new TelegramService());
+        $checked = 0;
+        $allowed = 0;
+
+        foreach ($this->groups->listForUser($userId) as $group) {
+            if ((int) ($group['telegram_account_id'] ?? 0) !== $accountId) {
+                continue;
+            }
+
+            $refreshed = $service->refresh($account, $group);
+            $checked++;
+            $allowed += (bool) ($refreshed['can_post'] ?? false) ? 1 : 0;
+        }
+
+        $this->redirectWith('/groups', success: "Đã kiểm tra {$checked} đích Telegram; {$allowed} đích đang cho phép đăng.", payload: [
+            'checked' => $checked,
+            'allowed' => $allowed,
+        ]);
     }
 
     private function ownedAccount(int $accountId, int $userId): array
@@ -413,6 +450,13 @@ class TelegramGroupController extends Controller
             $dialogs[] = [
                 'title' => $title,
                 'peer_identifier' => $peerIdentifier,
+                'telegram_type' => trim((string) ($dialog['type'] ?? '')) ?: null,
+                'username' => trim((string) ($dialog['username'] ?? '')) ?: null,
+                'member_count' => isset($dialog['participants_count']) ? max(0, (int) $dialog['participants_count']) : null,
+                'can_post' => (bool) ($dialog['can_post'] ?? true),
+                'permission_status' => trim((string) ($dialog['permission_status'] ?? 'unknown')) ?: 'unknown',
+                'permission_reason' => trim((string) ($dialog['permission_reason'] ?? '')) ?: null,
+                'restricted_until' => trim((string) ($dialog['restricted_until'] ?? '')) ?: null,
             ];
             $seenPeers[$peerIdentifier] = true;
         }

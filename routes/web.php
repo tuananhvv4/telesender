@@ -17,6 +17,8 @@ use App\Controllers\SuperAdminInboxController;
 use App\Controllers\SystemController;
 use App\Controllers\TelegramAccountController;
 use App\Controllers\TelegramGroupController;
+use App\Controllers\SavedMessageController;
+use App\Controllers\QuickSendController;
 
 $router = app()->router();
 
@@ -47,6 +49,7 @@ $router->get('/groups', [TelegramGroupController::class, 'index'], ['auth', 'sub
 $router->get('/groups/dialogs', [TelegramGroupController::class, 'dialogs'], ['auth', 'subscription_active']);
 $router->get('/groups/topics', [TelegramGroupController::class, 'topics'], ['auth', 'subscription_active']);
 $router->post('/groups/import', [TelegramGroupController::class, 'import'], ['auth', 'subscription_active']);
+$router->post('/groups/sync-permissions', [TelegramGroupController::class, 'syncPermissions'], ['auth', 'subscription_active']);
 $router->post('/groups', [TelegramGroupController::class, 'store'], ['auth', 'subscription_active']);
 $router->post('/groups/update', [TelegramGroupController::class, 'update'], ['auth', 'subscription_active']);
 $router->post('/groups/delete', [TelegramGroupController::class, 'delete'], ['auth', 'subscription_active']);
@@ -61,6 +64,11 @@ $router->post('/templates/preview', [MessageTemplateController::class, 'preview'
 $router->post('/templates', [MessageTemplateController::class, 'store'], ['auth', 'subscription_active']);
 $router->post('/templates/update', [MessageTemplateController::class, 'update'], ['auth', 'subscription_active']);
 $router->post('/templates/delete', [MessageTemplateController::class, 'delete'], ['auth', 'subscription_active']);
+$router->post('/templates/forward', [MessageTemplateController::class, 'storeForward'], ['auth', 'subscription_active']);
+
+$router->get('/accounts/saved-messages', [SavedMessageController::class, 'index'], ['auth', 'subscription_active']);
+$router->get('/quick-send/bootstrap', [QuickSendController::class, 'bootstrap'], ['auth', 'subscription_active']);
+$router->post('/quick-send', [QuickSendController::class, 'store'], ['auth', 'subscription_active']);
 
 $router->get('/custom-emojis', [CustomEmojiController::class, 'index'], ['auth', 'subscription_active']);
 $router->get('/custom-emojis/preview', [CustomEmojiController::class, 'preview'], ['auth', 'subscription_active']);
