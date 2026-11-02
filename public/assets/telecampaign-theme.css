@@ -2743,11 +2743,16 @@ html[data-theme="dark"] .tc-theme .template-editor-surface .ProseMirror blockquo
 .tc-theme .template-editor-surface {
   height: auto;
   min-height: 280px;
+  max-height: 460px;
   padding: 0;
-  overflow: visible;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .tc-theme .template-editor-surface .ProseMirror {
+  box-sizing: border-box;
   min-height: 280px;
   padding: 16px 18px;
   outline: none;
