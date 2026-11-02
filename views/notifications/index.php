@@ -25,7 +25,7 @@
                         </div>
                         <span class="small muted"><?= e(fmt_datetime((string) $notification['created_at'])) ?></span>
                     </div>
-                    <div style="margin-top:8px;"><?= e((string) $notification['message']) ?></div>
+                    <div style="margin-top:8px;"><?= e(dispatch_error_message((string) $notification['message'])) ?></div>
                     <?php if (!empty($notification['account_name'])): ?>
                         <div class="small muted" style="margin-top:6px;">Account: <?= e((string) $notification['account_name']) ?></div>
                     <?php endif; ?>

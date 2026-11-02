@@ -168,6 +168,10 @@ if ($isSuperAdmin) {
                         <span class="nav-icon" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></span>
                         <span class="nav-text">Giám sát an toàn</span>
                     </a>
+                    <a class="nav-link <?= is_active_path('/admin/workers') ? 'active' : '' ?>" href="<?= e(url('/admin/workers')) ?>" title="Theo dõi worker">
+                        <span class="nav-icon" aria-hidden="true"><i class="fa-solid fa-gears"></i></span>
+                        <span class="nav-text">Worker</span>
+                    </a>
                 </nav>
             <?php endif; ?>
 

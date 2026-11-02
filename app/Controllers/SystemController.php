@@ -16,6 +16,8 @@ use App\Services\NotificationService;
 use App\Services\TelegramAccountLockService;
 use App\Services\TelegramInboxSyncService;
 use App\Services\TelegramMessageNormalizer;
+use App\Services\WorkerRunService;
+use Throwable;
 
 class SystemController extends Controller
 {
@@ -27,16 +29,39 @@ class SystemController extends Controller
             @set_time_limit(0);
         }
 
-        $service = new SchedulerService(app()->db(), new TelegramService(), new CronExpression());
-        $results = $service->dispatchDueJobs();
-        $policy = new AccountSafetyPolicyService(app()->db(), new CronExpression());
-        $policy->cleanupExpired();
-        (new NotificationService(app()->db()))->cleanupExpired($policy->auditRetentionDays());
-        Response::json([
-            'ok' => true,
-            'executed_at' => gmdate(DATE_ATOM),
-            'results' => $results,
-        ]);
+        $monitor = new WorkerRunService(app()->db());
+        $run = $monitor->start(WorkerRunService::DELIVERY);
+
+        try {
+            $service = new SchedulerService(app()->db(), new TelegramService(), new CronExpression());
+            $results = $service->dispatchDueJobs();
+            $policy = new AccountSafetyPolicyService(app()->db(), new CronExpression());
+            $policy->cleanupExpired();
+            (new NotificationService(app()->db()))->cleanupExpired($policy->auditRetentionDays());
+            $successCount = array_sum(array_map(
+                static fn (array $result): int => (int) ($result['success_count'] ?? 0),
+                $results
+            ));
+            $targetCount = array_sum(array_map(
+                static fn (array $result): int => (int) ($result['target_count'] ?? 0),
+                $results
+            ));
+            $monitor->finish($run, [
+                'processed' => $targetCount,
+                'success' => $successCount,
+                'failed' => max(0, $targetCount - $successCount),
+                'retry' => count(array_filter($results, static fn (array $result): bool => !empty($result['next_run_at']) && (string) ($result['status'] ?? '') !== 'success')),
+            ], $results);
+
+            Response::json([
+                'ok' => true,
+                'executed_at' => gmdate(DATE_ATOM),
+                'results' => $results,
+            ]);
+        } catch (Throwable $exception) {
+            $monitor->finish($run, ['processed' => 0, 'success' => 0, 'failed' => 1, 'retry' => 0], [], $exception);
+            throw $exception;
+        }
     }
 
     public function migrate(Request $request): void
@@ -60,18 +85,33 @@ class SystemController extends Controller
             @set_time_limit(0);
         }
 
-        $service = new TelegramInboxSyncService(
-            app()->db(),
-            new TelegramService(),
-            new TelegramMessageNormalizer(),
-            new TelegramAccountLockService(app()->db())
-        );
+        $monitor = new WorkerRunService(app()->db());
+        $run = $monitor->start(WorkerRunService::INBOX);
 
-        Response::json([
-            'ok' => true,
-            'executed_at' => gmdate(DATE_ATOM),
-            'results' => $service->run(),
-        ]);
+        try {
+            $service = new TelegramInboxSyncService(
+                app()->db(),
+                new TelegramService(),
+                new TelegramMessageNormalizer(),
+                new TelegramAccountLockService(app()->db())
+            );
+            $results = $service->run();
+            $monitor->finish($run, [
+                'processed' => (int) ($results['processed'] ?? 0),
+                'success' => (int) ($results['completed'] ?? 0),
+                'failed' => count((array) ($results['errors'] ?? [])),
+                'retry' => (int) ($results['rescheduled'] ?? 0),
+            ], $results);
+
+            Response::json([
+                'ok' => true,
+                'executed_at' => gmdate(DATE_ATOM),
+                'results' => $results,
+            ]);
+        } catch (Throwable $exception) {
+            $monitor->finish($run, ['processed' => 0, 'success' => 0, 'failed' => 1, 'retry' => 0], [], $exception);
+            throw $exception;
+        }
     }
 
     public function health(Request $request): void

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+$canViewTechnicalErrors = user_is_super_admin();
 $logPreviewRecords = [];
 $logCounts = ['success' => 0, 'warning' => 0, 'error' => 0, 'review' => 0];
 
@@ -134,12 +135,16 @@ foreach ($logs as $log) {
                         <?php endif; ?>
                         </section>
                         </div>
-                        <section class="tc-detail-card tc-log-technical">
-                            <div class="log-section-label">Thông tin kỹ thuật</div>
-                            <div class="log-kv"><span class="log-kv-label">Request ID</span><span class="mono"><?= e($log['request_id']) ?></span></div>
-                            <div class="log-kv"><span class="log-kv-label">Trạng thái</span><span><?= e($statusLabel) ?></span></div>
-                            <?php if (!empty($log['error_message'])): ?><div class="log-alert danger"><?= e(dispatch_error_message((string) $log['error_message'])) ?></div><?php endif; ?>
-                        </section>
+                        <?php if ($canViewTechnicalErrors): ?>
+                            <section class="tc-detail-card tc-log-technical">
+                                <div class="log-section-label">Thông tin kỹ thuật</div>
+                                <div class="log-kv"><span class="log-kv-label">Request ID</span><span class="mono"><?= e($log['request_id']) ?></span></div>
+                                <div class="log-kv"><span class="log-kv-label">Trạng thái</span><span><?= e($statusLabel) ?></span></div>
+                                <?php if (!empty($log['error_message'])): ?>
+                                    <div class="log-alert danger"><?= e((string) $log['error_message']) ?></div>
+                                <?php endif; ?>
+                            </section>
+                        <?php endif; ?>
                     </div>
                 </article>
             <?php endforeach; ?>

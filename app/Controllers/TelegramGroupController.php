@@ -161,7 +161,7 @@ class TelegramGroupController extends Controller
 
             Response::json([
                 'ok' => false,
-                'message' => $exception->getMessage(),
+                'message' => dispatch_error_message($exception->getMessage()),
             ], 422);
         }
     }
@@ -230,7 +230,7 @@ class TelegramGroupController extends Controller
         } catch (\Throwable $exception) {
             Response::json([
                 'ok' => false,
-                'message' => $exception->getMessage(),
+                'message' => dispatch_error_message($exception->getMessage()),
             ], 422);
         }
     }

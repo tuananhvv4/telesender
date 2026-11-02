@@ -24,7 +24,7 @@ class NotificationService
         $ownerId = (int) $account['user_id'];
         $recipients = [$ownerId];
         $superAdmins = $this->db->fetchAll(
-            'SELECT id FROM users WHERE role = :role AND status = :status',
+            'SELECT id, role FROM users WHERE role = :role AND status = :status',
             ['role' => 'super_admin', 'status' => 'active']
         );
         foreach ($superAdmins as $superAdmin) {
@@ -39,6 +39,13 @@ class NotificationService
             : 'Telegram đang giới hạn account';
 
         foreach ($recipients as $recipientId) {
+            $recipient = $this->db->fetch(
+                'SELECT role FROM users WHERE id = :id LIMIT 1',
+                ['id' => $recipientId]
+            ) ?? [];
+            $visibleMessage = (string) ($recipient['role'] ?? '') === 'super_admin'
+                ? $message
+                : dispatch_error_message($message, false);
             $dedupeKey = hash('sha256', implode('|', [$accountId, $code, $bucket]));
             $this->db->query(
                 'INSERT IGNORE INTO user_notifications
@@ -49,7 +56,7 @@ class NotificationService
                     'user_id' => $recipientId,
                     'type' => $code,
                     'title' => $title . ': ' . $accountName,
-                    'message' => $message,
+                    'message' => $visibleMessage,
                     'severity' => $severity,
                     'account_id' => $accountId,
                     'dispatch_log_id' => $dispatchLogId,

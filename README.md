@@ -127,6 +127,7 @@ GET http://localhost:8000/system/migrate?token=YOUR_MIGRATE_TOKEN
 ```
 
 Khi nâng cấp bản có Telegram inbox, chạy migration đến version `18` trước khi bật cron inbox. Cron gửi tin cũ vẫn có cơ chế lock tương thích trong khoảng rollout trước migration.
+Để bật trang theo dõi worker, chạy migration đến version `24`; monitoring chỉ ghi nhận các lượt cron mới và không làm gián đoạn cron nếu bảng chưa được tạo.
 
 Các migration hiện được đánh số tuần tự `1, 2, 3...` để dễ quản lý hơn.
 Nếu môi trường cũ từng chạy version dạng timestamp như `202607020002`, hệ thống vẫn tự nhận diện là đã migrate rồi.

@@ -17,6 +17,7 @@ use App\Controllers\SuperAdminInboxController;
 use App\Controllers\SystemController;
 use App\Controllers\TelegramAccountController;
 use App\Controllers\TelegramGroupController;
+use App\Controllers\WorkerController;
 use App\Controllers\SavedMessageController;
 use App\Controllers\QuickSendController;
 
@@ -103,6 +104,7 @@ $router->get('/admin/settings', [SuperAdminController::class, 'settings'], ['aut
 $router->post('/admin/settings', [SuperAdminController::class, 'updateSettings'], ['auth', 'super_admin']);
 $router->get('/admin/safety', [SuperAdminController::class, 'safety'], ['auth', 'super_admin']);
 $router->post('/admin/safety/mode', [SuperAdminController::class, 'changeAccountSafetyMode'], ['auth', 'super_admin']);
+$router->get('/admin/workers', [WorkerController::class, 'index'], ['auth', 'super_admin']);
 
 $router->get('/admin/inbox', [SuperAdminInboxController::class, 'index'], ['auth', 'super_admin']);
 $router->get('/admin/inbox/accounts', [SuperAdminInboxController::class, 'accounts'], ['auth', 'super_admin']);

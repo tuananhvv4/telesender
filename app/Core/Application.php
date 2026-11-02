@@ -57,7 +57,7 @@ class Application
             if ($this->request->expectsJson()) {
                 Response::json([
                     'ok' => false,
-                    'message' => $exception->getMessage(),
+                    'message' => dispatch_error_message($exception->getMessage()),
                     'status' => $exception->status(),
                 ], $exception->status());
             }
@@ -68,13 +68,11 @@ class Application
             if ($this->request->expectsJson()) {
                 $payload = [
                     'ok' => false,
-                    'message' => (bool) $this->config('app.debug', false)
-                        ? $exception->getMessage()
-                        : 'Đã có lỗi nội bộ xảy ra.',
+                    'message' => dispatch_error_message($exception->getMessage(), can_view_technical_errors()),
                     'status' => 500,
                 ];
 
-                if ((bool) $this->config('app.debug', false)) {
+                if (can_view_technical_errors() && (bool) $this->config('app.debug', false)) {
                     $payload['trace'] = $exception->getTraceAsString();
                 }
 
@@ -83,7 +81,7 @@ class Application
 
             http_response_code(500);
 
-            if ((bool) $this->config('app.debug', false)) {
+            if (can_view_technical_errors() && (bool) $this->config('app.debug', false)) {
                 echo '<pre>' . e($exception->getMessage()) . "\n\n" . e($exception->getTraceAsString()) . '</pre>';
                 return;
             }

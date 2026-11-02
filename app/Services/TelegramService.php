@@ -67,12 +67,15 @@ class TelegramService
 
         $replyToTopicId = $topicId !== null && $topicId > 1 ? $topicId : null;
 
-        $result = $api->sendMessage(
+        $result = $api->messages->sendMessage(
             peer: $peer,
             message: $message,
-            parseMode: $this->parseMode($parseMode),
-            replyToMsgId: $replyToTopicId,
-            topMsgId: $replyToTopicId
+            parse_mode: $this->parseMode($parseMode),
+            reply_to: $replyToTopicId !== null ? [
+                '_' => 'inputReplyToMessage',
+                'reply_to_msg_id' => $replyToTopicId,
+                'top_msg_id' => $replyToTopicId,
+            ] : null
         );
 
         return is_array($result) ? $result : ['result' => $result];

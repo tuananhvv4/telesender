@@ -190,6 +190,17 @@ if (!function_exists('user_is_super_admin')) {
     }
 }
 
+if (!function_exists('can_view_technical_errors')) {
+    function can_view_technical_errors(): bool
+    {
+        try {
+            return user_is_super_admin();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+}
+
 if (!function_exists('user_is_expired')) {
     function user_is_expired(?array $user = null): bool
     {
@@ -328,13 +339,15 @@ if (!function_exists('safety_mode_label')) {
 }
 
 if (!function_exists('dispatch_error_message')) {
-    function dispatch_error_message(?string $message): string
+    function dispatch_error_message(?string $message, ?bool $allowTechnical = null): string
     {
         $message = trim((string) $message);
 
         if ($message === '') {
             return '';
         }
+
+        $allowTechnical ??= can_view_technical_errors();
 
         $normalized = strtoupper($message);
         $waitLabel = static function (int $seconds): string {
@@ -378,6 +391,37 @@ if (!function_exists('dispatch_error_message')) {
         foreach ($knownErrors as $code => $friendlyMessage) {
             if (str_contains($normalized, $code)) {
                 return $friendlyMessage;
+            }
+        }
+
+        if (str_contains($normalized, 'RETURN VALUE MUST BE OF TYPE')
+            && str_contains($normalized, 'MESSAGE')
+            && str_contains($normalized, 'NULL RETURNED')) {
+            return $allowTechnical
+                ? $message
+                : 'Telegram chưa trả về trạng thái xác nhận sau khi gửi. Tin nhắn có thể đã được gửi; hãy kiểm tra nhóm đích trước khi thử lại để tránh gửi trùng.';
+        }
+
+        $technicalPatterns = [
+            '/\bTYPEERROR\b/i',
+            '/\bERROR EXCEPTION\b/i',
+            '/\bSQLSTATE\b/i',
+            '/\bPDO(?:EXCEPTION)?\b/i',
+            '/\bRETURN VALUE MUST BE OF TYPE\b/i',
+            '/\bMUST BE OF TYPE\b/i',
+            '/\bUNDEFINED (?:VARIABLE|ARRAY KEY|PROPERTY|METHOD)\b/i',
+            '/\bCALL TO (?:A MEMBER FUNCTION|UNDEFINED METHOD)\b/i',
+            '/\bSYNTAX ERROR\b/i',
+            '/\bSTACK TRACE\b/i',
+            '/(?:^|\s)(?:[A-Za-z_][A-Za-z0-9_]*\\\\){2,}[A-Za-z_][A-Za-z0-9_]*/',
+            '/(?:^|[\\/])[A-Za-z0-9_.-]+\.php(?::\d+)?/i',
+        ];
+
+        foreach ($technicalPatterns as $pattern) {
+            if (preg_match($pattern, $message) === 1) {
+                return $allowTechnical
+                    ? $message
+                    : 'Không thể hoàn tất thao tác với Telegram lúc này. Vui lòng kiểm tra trạng thái tài khoản và thử lại sau.';
             }
         }
 

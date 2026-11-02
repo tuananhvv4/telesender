@@ -19,6 +19,10 @@ abstract class Controller
         array $payload = []
     ): never
     {
+        if ($error !== null) {
+            $error = dispatch_error_message($error);
+        }
+
         if (request()->expectsJson()) {
             $httpStatus = $error !== null ? max(400, $status === 200 ? 422 : $status) : $status;
 
@@ -52,6 +56,8 @@ abstract class Controller
 
     protected function jsonError(string $message, int $status = 422, array $payload = []): never
     {
+        $message = dispatch_error_message($message);
+
         Response::json(array_merge([
             'ok' => false,
             'message' => $message,
