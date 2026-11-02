@@ -23,6 +23,7 @@ use App\Controllers\QuickSendController;
 $router = app()->router();
 
 $router->get('/health', [SystemController::class, 'health']);
+$router->get('/system/asset-version', [SystemController::class, 'assetVersion']);
 $router->get('/cron/run', [SystemController::class, 'cron']);
 $router->get('/cron/inbox-sync', [SystemController::class, 'inboxCron']);
 $router->get('/system/migrate', [SystemController::class, 'migrate']);

@@ -40,6 +40,87 @@ function preserveLegacyHtmlLineBreaks(value) {
   return template.innerHTML;
 }
 
+function normalizePastedHtml(value) {
+  const source = document.createElement('template');
+  source.innerHTML = String(value || '').replace(/\r\n?/g, '\n');
+
+  const allowedTags = new Set([
+    'A', 'B', 'BLOCKQUOTE', 'BR', 'CODE', 'DEL', 'EM', 'I', 'PRE', 'S', 'STRIKE',
+    'STRONG', 'TG-SPOILER', 'U', 'INS', 'UL', 'OL', 'LI', 'P', 'DIV',
+  ]);
+
+  const cleanNode = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return document.createTextNode(node.textContent || '');
+    }
+
+    if (!(node instanceof HTMLElement)) {
+      return document.createDocumentFragment();
+    }
+
+    if (['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(node.tagName)) {
+      return document.createDocumentFragment();
+    }
+
+    if (node.tagName === 'SPAN' && node.hasAttribute('data-premium-emoji')) {
+      const clean = document.createElement('span');
+      ['data-premium-emoji', 'data-editor-emoji-token', 'data-emoji-fallback', 'data-emoji-preview'].forEach((attribute) => {
+        const attributeValue = node.getAttribute(attribute);
+        if (attributeValue !== null) clean.setAttribute(attribute, attributeValue);
+      });
+      clean.textContent = node.getAttribute('data-emoji-fallback') || node.textContent || '';
+      return clean;
+    }
+
+    if (!allowedTags.has(node.tagName)) {
+      const fragment = document.createDocumentFragment();
+      node.childNodes.forEach((child) => fragment.appendChild(cleanNode(child)));
+      return fragment;
+    }
+
+    const clean = document.createElement(node.tagName.toLowerCase());
+
+    if (node.tagName === 'A') {
+      const href = (node.getAttribute('href') || '').trim();
+      if (validLink(href)) clean.setAttribute('href', href);
+    }
+
+    node.childNodes.forEach((child) => clean.appendChild(cleanNode(child)));
+    return clean;
+  };
+
+  const output = document.createElement('div');
+  source.content.childNodes.forEach((node) => output.appendChild(cleanNode(node)));
+  return output.innerHTML;
+}
+
+function pastedHtmlAsPlainText(value) {
+  const source = document.createElement('template');
+  source.innerHTML = normalizePastedHtml(value);
+  const blockTags = new Set(['BLOCKQUOTE', 'DIV', 'LI', 'OL', 'P', 'PRE', 'UL']);
+
+  const readNode = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
+    if (!(node instanceof HTMLElement)) return '';
+    if (node.tagName === 'BR') return '\n';
+
+    let content = Array.from(node.childNodes).map(readNode).join('');
+    if (blockTags.has(node.tagName) && !content.endsWith('\n')) content += '\n';
+    return content;
+  };
+
+  const text = Array.from(source.content.childNodes).map(readNode).join('').replace(/\n+$/g, '');
+  return escapeHtml(text).replace(/\n/g, '<br>');
+}
+
+function plainModeShortcut(event) {
+  if (!(event.metaKey || event.ctrlKey)) return false;
+  const key = String(event.key || '').toLowerCase();
+  return ['b', 'e', 'i', 'u'].includes(key)
+    || (event.shiftKey && ['7', '8', '9', 's'].includes(key))
+    || (event.altKey && key === '0');
+}
+
 const Spoiler = Mark.create({
   name: 'telegramSpoiler',
   parseHTML: () => [{ tag: 'tg-spoiler' }],
@@ -119,9 +200,12 @@ const PremiumEmoji = TiptapNode.create({
 
 function tokenizedContent(value, parseMode, emojiMap) {
   const source = String(value || '');
+  const mode = String(parseMode || '').toUpperCase();
   const html = String(parseMode || '').toUpperCase() === 'HTML'
     ? preserveLegacyHtmlLineBreaks(source)
     : escapeHtml(source).replace(/\r?\n/g, '<br>');
+
+  if (mode !== 'HTML') return html;
 
   return html.replace(/\{\{ce:([a-z0-9._-]+)\}\}/ig, (token, slugValue) => {
     const slug = String(slugValue).toLowerCase();
@@ -135,13 +219,18 @@ function tokenizedContent(value, parseMode, emojiMap) {
 function textContent(node) {
   if (!node) return '';
   if (node.type === 'text') return node.text || '';
+  if (node.type === 'hardBreak') return '\n';
   return (node.content || []).map(textContent).join('');
 }
 
-function serializeInline(node) {
-  if (node.type === 'premiumEmoji') return node.attrs?.token || `{{ce:${node.attrs?.slug || ''}}}`;
-  if (node.type === 'hardBreak') return '<br>';
-  if (node.type !== 'text') return (node.content || []).map(serializeInline).join('');
+function serializeInline(node, plainText = false) {
+  if (node.type === 'premiumEmoji') {
+    return node.attrs?.token || `{{ce:${node.attrs?.slug || ''}}}`;
+  }
+  if (node.type === 'hardBreak') return plainText ? '\n' : '<br>';
+  if (node.type !== 'text') return (node.content || []).map((child) => serializeInline(child, plainText)).join('');
+
+  if (plainText) return node.text || '';
 
   let value = escapeHtml(node.text || '');
   for (const mark of node.marks || []) {
@@ -156,42 +245,60 @@ function serializeInline(node) {
   return value;
 }
 
-function serializeListItem(item, marker, depth) {
+function serializeListItem(item, marker, depth, plainText = false) {
   const prefix = `${'\u2003'.repeat(depth)}${marker}`;
   const parts = [];
   for (const child of item.content || []) {
     if (child.type === 'bulletList' || child.type === 'orderedList') {
-      parts.push(serializeBlock(child, depth + 1));
+      parts.push(serializeBlock(child, depth + 1, plainText));
     } else {
-      parts.push((child.content || []).map(serializeInline).join(''));
+      parts.push((child.content || []).map((node) => serializeInline(node, plainText)).join(''));
     }
   }
-  return `${prefix}${parts.join('<br>')}`;
+  return `${prefix}${parts.join(plainText ? '\n' : '<br>')}`;
 }
 
-function serializeBlock(node, depth = 0) {
-  if (node.type === 'paragraph') return (node.content || []).map(serializeInline).join('');
-  if (node.type === 'blockquote') return `<blockquote>${(node.content || []).map((child) => serializeBlock(child, depth)).join('<br>')}</blockquote>`;
-  if (node.type === 'codeBlock') return `<pre>${escapeHtml(textContent(node))}</pre>`;
-  if (node.type === 'bulletList') return (node.content || []).map((item) => serializeListItem(item, '• ', depth)).join('<br>');
-  if (node.type === 'orderedList') return (node.content || []).map((item, index) => serializeListItem(item, `${index + 1}. `, depth)).join('<br>');
-  return (node.content || []).map((child) => serializeBlock(child, depth)).join('<br>');
+function serializeBlock(node, depth = 0, plainText = false) {
+  if (node.type === 'paragraph') return (node.content || []).map((child) => serializeInline(child, plainText)).join('');
+  if (node.type === 'blockquote') {
+    const content = (node.content || []).map((child) => serializeBlock(child, depth, plainText)).join(plainText ? '\n' : '<br>');
+    return plainText ? content : `<blockquote>${content}</blockquote>`;
+  }
+  if (node.type === 'codeBlock') return plainText ? textContent(node) : `<pre>${escapeHtml(textContent(node))}</pre>`;
+  if (node.type === 'bulletList') return (node.content || []).map((item) => serializeListItem(item, '• ', depth, plainText)).join(plainText ? '\n' : '<br>');
+  if (node.type === 'orderedList') return (node.content || []).map((item, index) => serializeListItem(item, `${index + 1}. `, depth, plainText)).join(plainText ? '\n' : '<br>');
+  return (node.content || []).map((child) => serializeBlock(child, depth, plainText)).join(plainText ? '\n' : '<br>');
 }
 
 function serializeDocument(documentNode, parseMode) {
-  const blocks = (documentNode.content || []).map((node) => serializeBlock(node));
-  const html = blocks.reduce((output, block, index) => {
-    if (index === 0) return block;
+  const plainText = String(parseMode || '').toUpperCase() !== 'HTML';
+  const blocks = (documentNode.content || []).map((node) => serializeBlock(node, 0, plainText));
+  return blocks.join(plainText ? '\n' : '<br>');
+}
 
-    const previous = blocks[index - 1] || '';
-    const separator = previous.endsWith('<br>') || block.startsWith('<br>') ? '' : '<br>';
-    return `${output}${separator}${block}`;
-  }, '');
+function documentHasRichContent(node) {
+  if (!node) return false;
+  if (node.type === 'premiumEmoji') return true;
+  if (['blockquote', 'codeBlock', 'bulletList', 'orderedList'].includes(node.type)) return true;
+  if ((node.marks || []).length > 0) return true;
+  return (node.content || []).some(documentHasRichContent);
+}
 
-  if (String(parseMode || '').toUpperCase() === 'HTML') return html;
-  const holder = document.createElement('div');
-  holder.innerHTML = html.replace(/<br>/g, '\n');
-  return holder.textContent || '';
+function syncMode(root, element, parseMode) {
+  const mode = String(parseMode || 'HTML').toUpperCase();
+  const richTextEnabled = mode === 'HTML';
+  element.dataset.editorMode = mode;
+
+  root.querySelectorAll('[data-editor-command],[data-editor-block],[data-editor-action],[data-editor-emoji-toggle]').forEach((button) => {
+    const command = button.dataset.editorCommand || button.dataset.editorBlock || button.dataset.editorAction || '';
+    const alwaysEnabled = command === 'undo' || command === 'redo';
+    button.disabled = !richTextEnabled && !alwaysEnabled;
+    button.setAttribute('aria-disabled', button.disabled ? 'true' : 'false');
+    if (button.disabled) {
+      button.classList.remove('active', 'mixed');
+      button.setAttribute('aria-pressed', 'false');
+    }
+  });
 }
 
 function create(options) {
@@ -205,7 +312,7 @@ function create(options) {
       StarterKit.configure({
         heading: false,
         horizontalRule: false,
-        link: { openOnClick: false, autolink: true, protocols: ['tg'] },
+        link: { openOnClick: false, autolink: false, protocols: ['tg'] },
       }),
       Placeholder.configure({ placeholder: options.element.dataset.placeholder || 'Nhập nội dung tin nhắn...' }),
       Spoiler,
@@ -217,7 +324,16 @@ function create(options) {
         class: 'ProseMirror telegram-editor-content',
         spellcheck: 'true',
       },
-      transformPastedHTML: (html) => html,
+      transformPastedHTML: (html) => String(getParseMode()).toUpperCase() === 'HTML'
+        ? normalizePastedHtml(html)
+        : pastedHtmlAsPlainText(html),
+      transformPastedText: (text) => String(text || '').replace(/\r\n?/g, '\n'),
+      handleTextInput: (view, from, to, text) => {
+        if (String(getParseMode()).toUpperCase() === 'HTML') return false;
+        view.dispatch(view.state.tr.insertText(text, from, to));
+        return true;
+      },
+      handleKeyDown: (_view, event) => String(getParseMode()).toUpperCase() !== 'HTML' && plainModeShortcut(event),
     },
     onUpdate: ({ editor: current }) => options.onUpdate?.(serializeDocument(current.getJSON(), getParseMode())),
     onSelectionUpdate: ({ editor: current }) => syncToolbar(current, root),
@@ -225,12 +341,18 @@ function create(options) {
   });
 
   bindToolbar(editor, root, options.forceHtml || (() => {}));
+  syncMode(root, options.element, getParseMode());
   syncToolbar(editor, root);
 
   return {
     destroy: () => editor.destroy(),
     focus: () => editor.chain().focus().run(),
-    getValue: () => serializeDocument(editor.getJSON(), getParseMode()),
+    getValue: (parseMode = getParseMode()) => serializeDocument(editor.getJSON(), parseMode),
+    hasRichContent: () => documentHasRichContent(editor.getJSON()),
+    setMode: (parseMode) => {
+      syncMode(root, options.element, parseMode);
+      syncToolbar(editor, root);
+    },
     insertEmoji(emoji) {
       editor.chain().focus().insertContent({
         type: 'premiumEmoji',
@@ -252,15 +374,43 @@ function commandState(editor, command) {
     inlineCode: 'code', spoiler: 'telegramSpoiler', blockquote: 'blockquote', pre: 'codeBlock',
     unorderedList: 'bulletList', orderedList: 'orderedList', link: 'link',
   };
-  return map[command] ? editor.isActive(map[command]) : false;
+  const target = map[command];
+  if (!target) return false;
+
+  const markCommands = new Set(['bold', 'italic', 'underline', 'strikeThrough', 'inlineCode', 'spoiler', 'link']);
+  const { from, to, empty } = editor.state.selection;
+
+  if (empty || !markCommands.has(command)) return editor.isActive(target);
+
+  let marked = false;
+  let unmarked = false;
+  editor.state.doc.nodesBetween(from, to, (node) => {
+    if (!node.isText || !node.text?.trim()) return;
+    if (node.marks.some((mark) => mark.type.name === target)) marked = true;
+    else unmarked = true;
+  });
+
+  return {
+    active: marked && !unmarked,
+    mixed: marked && unmarked,
+  };
 }
 
 function syncToolbar(editor, root) {
   root.querySelectorAll('[data-editor-command],[data-editor-block],[data-editor-action]').forEach((button) => {
+    if (button.disabled) {
+      button.classList.remove('active', 'mixed');
+      button.setAttribute('aria-pressed', 'false');
+      return;
+    }
+
     const command = button.dataset.editorCommand || button.dataset.editorBlock || button.dataset.editorAction || '';
-    const active = commandState(editor, command);
-    button.classList.toggle('active', active);
-    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    const state = commandState(editor, command);
+    const active = typeof state === 'object' ? state.active : state;
+    const mixed = typeof state === 'object' ? state.mixed : false;
+    button.classList.toggle('active', active && !mixed);
+    button.classList.toggle('mixed', mixed);
+    button.setAttribute('aria-pressed', mixed ? 'mixed' : active ? 'true' : 'false');
   });
 }
 

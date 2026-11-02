@@ -110,7 +110,7 @@ cp .env.example .env
 - `CRON_TOKEN`
 - `MIGRATE_TOKEN`
 - `APP_URL`
-- `APP_ASSET_VERSION` nếu muốn ép version chung cho CSS/JS sau mỗi lần deploy. Để trống thì app tự hash theo nội dung file để tránh cache asset cũ.
+- `APP_ASSET_VERSION` có thể dùng làm version chung cho một đợt deploy. App luôn kết hợp giá trị này với hash nội dung từng file, nên bundle thay đổi vẫn tự tạo URL mới ngay cả khi biến môi trường chưa được cập nhật.
 
 ### 3. Cài dependency
 

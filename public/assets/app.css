@@ -1482,6 +1482,62 @@ body.sidebar-collapsed .sidebar-logout {
   pointer-events: none;
 }
 
+.app-update-notice {
+  position: fixed;
+  right: calc(20px + env(safe-area-inset-right, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 1100;
+  width: min(520px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--accent-border);
+  border-radius: 20px;
+  background: linear-gradient(135deg, var(--accent-soft), var(--card-strong));
+  box-shadow: 0 22px 54px rgba(15, 23, 42, 0.24);
+  backdrop-filter: blur(18px);
+  animation: toast-in 0.22s ease;
+}
+
+.app-update-notice-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.app-update-notice-copy strong {
+  line-height: 1.35;
+}
+
+.app-update-notice-copy span {
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.app-update-notice-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .app-update-notice {
+    left: 16px;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .app-update-notice-button {
+    width: 100%;
+  }
+}
+
 .mobile-topbar {
   display: none;
 }

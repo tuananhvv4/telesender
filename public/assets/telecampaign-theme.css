@@ -2740,6 +2740,24 @@ html[data-theme="dark"] .tc-theme .template-editor-surface .ProseMirror blockquo
   min-height: 26px;
 }
 
+.tc-theme .template-editor-tool:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+
+.tc-theme .template-editor-tool:disabled:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--foreground);
+}
+
+.tc-theme .template-editor-surface[data-editor-mode="MARKDOWN"] .ProseMirror,
+.tc-theme .template-editor-surface[data-editor-mode="TEXT"] .ProseMirror {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
 .tc-theme .template-editor-surface {
   height: auto;
   min-height: 280px;
@@ -2764,7 +2782,7 @@ html[data-theme="dark"] .tc-theme .template-editor-surface .ProseMirror blockquo
 }
 
 .tc-theme .template-editor-surface .ProseMirror p {
-  margin: 0 0 8px;
+  margin: 0;
 }
 
 .tc-theme .template-editor-surface .ProseMirror p:last-child {

@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="app-asset-version" content="<?= e(app_asset_version()) ?>" data-version-url="<?= e(url('/system/asset-version')) ?>">
     <title><?= e($title ?? config('app.name')) ?></title>
     <script>
     (function () {
@@ -320,6 +321,7 @@ if ($isSuperAdmin) {
 
     <script src="<?= e(asset('theme.js')) ?>" defer></script>
     <script src="<?= e(asset('quick-send.js')) ?>" defer></script>
+    <script src="<?= e(asset('app-update.js')) ?>" defer></script>
     <script>
     (function () {
         const body = document.body;
@@ -893,6 +895,10 @@ if ($isSuperAdmin) {
                 } else if (payload.message && options.showSuccessFlash !== false) {
                     showToast('success', payload.message);
                 }
+
+                document.dispatchEvent(new CustomEvent('app:form:saved', {
+                    detail: { form },
+                }));
 
                 return payload;
             } catch (error) {

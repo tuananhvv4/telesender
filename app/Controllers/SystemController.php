@@ -83,6 +83,18 @@ class SystemController extends Controller
         ]);
     }
 
+    public function assetVersion(Request $request): void
+    {
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+
+        Response::json([
+            'ok' => true,
+            'version' => app_asset_version(),
+        ]);
+    }
+
     private function guardToken(string $provided, string $expected): void
     {
         if ($expected === '' || !hash_equals($expected, $provided)) {

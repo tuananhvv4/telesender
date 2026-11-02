@@ -149,11 +149,11 @@ foreach ($templates as $template) {
                     <div class="field template-parse-field">
                         <label for="template_modal_parse_mode">Chế độ parse</label>
                         <select class="select" id="template_modal_parse_mode" name="parse_mode" data-template-parse-mode>
-                            <?php foreach (['HTML', 'Markdown', 'TEXT'] as $mode): ?>
-                                <option value="<?= e($mode) ?>" <?= $mode === 'HTML' ? 'selected' : '' ?>><?= e($mode) ?></option>
+                            <?php foreach (['HTML' => 'HTML · trình soạn thảo', 'Markdown' => 'Markdown · mã nguồn', 'TEXT' => 'TEXT · văn bản thuần'] as $mode => $modeLabel): ?>
+                                <option value="<?= e($mode) ?>" <?= $mode === 'HTML' ? 'selected' : '' ?>><?= e($modeLabel) ?></option>
                             <?php endforeach; ?>
                         </select>
-                        <div class="small muted">Chọn HTML khi nội dung có Premium Emoji.</div>
+                        <div class="small muted">Thanh định dạng và Premium Emoji chỉ dùng ở chế độ HTML.</div>
                     </div>
                 </div>
 
@@ -514,75 +514,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function renderEditorContent(value, emojiMap, parseMode) {
-        if (String(parseMode || '').toUpperCase() !== 'HTML') {
-            return escapeHtml(String(value || ''))
-                .replace(/\{\{ce:([a-z0-9._-]+)\}\}/ig, (token, slug) => {
-                    const emoji = emojiMap.get(String(slug).toLowerCase());
-                    return emoji
-                        ? `<span class="template-editor-emoji" data-editor-emoji-token="${escapeHtml(token)}" contenteditable="false">${emojiVisualMarkup(emoji, 'template-inline-emoji')}</span>`
-                        : escapeHtml(token);
-                })
-                .replace(/\n/g, '<br>');
-        }
-
-        const tokenized = String(value || '').replace(/\{\{ce:([a-z0-9._-]+)\}\}/ig, (token, slug) => (
-            `<span data-editor-emoji="${String(slug).toLowerCase()}" data-editor-token="${escapeHtml(token)}"></span>`
-        ));
-        const source = document.createElement('template');
-        const output = document.createElement('div');
-        const allowedTags = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'INS', 'S', 'STRIKE', 'DEL', 'CODE', 'PRE', 'BLOCKQUOTE', 'TG-SPOILER', 'A', 'BR']);
-        source.innerHTML = tokenized;
-
-        function cleanNode(node) {
-            if (node.nodeType === Node.TEXT_NODE) {
-                return document.createTextNode(node.textContent || '');
-            }
-
-            if (!(node instanceof HTMLElement)) {
-                return document.createDocumentFragment();
-            }
-
-            const emojiSlug = node.getAttribute('data-editor-emoji');
-
-            if (node.tagName === 'SPAN' && emojiSlug) {
-                const emoji = emojiMap.get(emojiSlug);
-
-                if (!emoji) {
-                    return document.createTextNode(node.getAttribute('data-editor-token') || '');
-                }
-
-                const holder = document.createElement('span');
-                holder.className = 'template-editor-emoji';
-                holder.contentEditable = 'false';
-                holder.dataset.editorEmojiToken = node.getAttribute('data-editor-token') || emoji.token;
-                holder.innerHTML = emojiVisualMarkup(emoji, 'template-inline-emoji');
-                return holder;
-            }
-
-            if (!allowedTags.has(node.tagName)) {
-                const fragment = document.createDocumentFragment();
-                node.childNodes.forEach((child) => fragment.appendChild(cleanNode(child)));
-                return fragment;
-            }
-
-            const clean = document.createElement(node.tagName.toLowerCase());
-
-            if (node.tagName === 'A') {
-                const href = (node.getAttribute('href') || '').trim();
-                if (/^(https?:|tg:)/i.test(href)) {
-                    clean.setAttribute('href', href);
-                }
-            }
-
-            node.childNodes.forEach((child) => clean.appendChild(cleanNode(child)));
-            return clean;
-        }
-
-        source.content.childNodes.forEach((node) => output.appendChild(cleanNode(node)));
-        return output.innerHTML.replace(/\n/g, '<br>');
-    }
-
     function getRecents() {
         return readStoredList(recentStorageKey);
     }
@@ -597,22 +528,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const bodyInput = wrapper.querySelector('[data-template-body]');
         const richEditor = wrapper.querySelector('[data-template-rich-editor]');
         const editorSurface = wrapper.querySelector('[data-template-editor-surface]');
-        const editorCommandButtons = wrapper.querySelectorAll('[data-editor-command]');
-        const editorBlockButtons = wrapper.querySelectorAll('[data-editor-block]');
-        const editorActionButtons = wrapper.querySelectorAll('[data-editor-action]');
-        const toolbarFormatStates = [
-            { button: wrapper.querySelector('[data-editor-command="bold"]'), selector: 'b, strong' },
-            { button: wrapper.querySelector('[data-editor-command="italic"]'), selector: 'i, em' },
-            { button: wrapper.querySelector('[data-editor-command="underline"]'), selector: 'u, ins' },
-            { button: wrapper.querySelector('[data-editor-command="strikeThrough"]'), selector: 's, strike, del' },
-            { button: wrapper.querySelector('[data-editor-command="inlineCode"]'), selector: 'code' },
-            { button: wrapper.querySelector('[data-editor-command="spoiler"]'), selector: 'tg-spoiler' },
-            { button: wrapper.querySelector('[data-editor-block="blockquote"]'), selector: 'blockquote' },
-            { button: wrapper.querySelector('[data-editor-block="pre"]'), selector: 'pre' },
-            { button: wrapper.querySelector('[data-editor-action="link"]'), selector: 'a' },
-            { button: wrapper.querySelector('[data-editor-action="unorderedList"]'), selector: 'ul' },
-            { button: wrapper.querySelector('[data-editor-action="orderedList"]'), selector: 'ol' },
-        ];
         const parseModeInput = wrapper.querySelector('[data-template-parse-mode]');
         const labelInput = wrapper.querySelector('[data-template-label]');
         const activeInput = wrapper.querySelector('[data-template-active]');
@@ -631,8 +546,6 @@ document.addEventListener('DOMContentLoaded', () => {
         let templatePreviewTimer = null;
         let telegramEditor = null;
         let activeEmojiFilter = 'all';
-        let lastEditorRange = null;
-        let emojiInsertionMarker = null;
         const emojiPickerMobileQuery = window.matchMedia('(max-width: 760px)');
         const emojiMap = customEmojiMap;
 
@@ -680,6 +593,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        let currentParseMode = parseModeInput.value || 'HTML';
         telegramEditor = window.TeleSenderTelegramEditor.create({
             element: editorSurface,
             root: wrapper,
@@ -688,6 +602,7 @@ document.addEventListener('DOMContentLoaded', () => {
             getParseMode: () => parseModeInput.value || 'HTML',
             forceHtml: () => {
                 parseModeInput.value = 'HTML';
+                currentParseMode = 'HTML';
             },
             onUpdate: (value) => {
                 bodyInput.value = value;
@@ -704,10 +619,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function setEmojiPickerOpen(open) {
-            if (open && !emojiInsertionMarker?.isConnected) {
-                placeEmojiInsertionMarker();
-            }
-
             emojiPickerPopover.hidden = !open;
             emojiPickerToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
             emojiPickerToggle.classList.toggle('active', open);
@@ -718,8 +629,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 renderEmojiGrid();
                 requestAnimationFrame(() => emojiPickerSearch?.focus());
             } else {
-                removeEmojiInsertionMarker();
-
                 if (emojiPickerPopover.parentElement !== richEditor) {
                     richEditor.appendChild(emojiPickerPopover);
                 }
@@ -774,567 +683,22 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function setEditorContent(value) {
-            if (telegramEditor) {
-                telegramEditor.setContent(value, parseModeInput.value);
-                bodyInput.value = telegramEditor.getValue();
-                return;
-            }
-
-            editorSurface.innerHTML = renderEditorContent(value, emojiMap, parseModeInput.value);
-            bindCustomEmojiPreviews(editorSurface);
-            lastEditorRange = null;
-            syncEditorToolbarState(null);
-        }
-
-        function syncEditorToolbarState(range) {
-            const selectedTextNodes = [];
-
-            if (range && editorSurface.contains(range.commonAncestorContainer)) {
-                const walker = document.createTreeWalker(editorSurface, NodeFilter.SHOW_TEXT);
-                let currentNode = walker.nextNode();
-
-                while (currentNode) {
-                    if ((currentNode.textContent || '').trim() !== '') {
-                        try {
-                            if (range.intersectsNode(currentNode)) {
-                                selectedTextNodes.push(currentNode);
-                            }
-                        } catch (error) {
-                        }
-                    }
-
-                    currentNode = walker.nextNode();
-                }
-            }
-
-            toolbarFormatStates.forEach(({ button, selector }) => {
-                if (!button) {
-                    return;
-                }
-
-                let matches = 0;
-                let total = selectedTextNodes.length;
-
-                if (range && total === 0 && editorSurface.contains(range.commonAncestorContainer)) {
-                    const startElement = range.startContainer instanceof HTMLElement
-                        ? range.startContainer
-                        : range.startContainer.parentElement;
-                    total = 1;
-                    matches = startElement?.closest(selector) && editorSurface.contains(startElement.closest(selector)) ? 1 : 0;
-                } else if (total > 0) {
-                    matches = selectedTextNodes.filter((node) => {
-                        const formattedParent = node.parentElement?.closest(selector);
-                        return formattedParent && editorSurface.contains(formattedParent);
-                    }).length;
-                }
-
-                const state = matches === 0
-                    ? 'off'
-                    : matches === total
-                        ? 'active'
-                        : 'mixed';
-
-                button.classList.toggle('active', state === 'active');
-                button.classList.toggle('mixed', state === 'mixed');
-                button.setAttribute('aria-pressed', state === 'mixed' ? 'mixed' : state === 'active' ? 'true' : 'false');
-            });
-        }
-
-        function serializeEditorNode(node) {
-            if (node.nodeType === Node.TEXT_NODE) {
-                return escapeHtml((node.textContent || '').replaceAll('\u200B', ''));
-            }
-
-            if (!(node instanceof HTMLElement)) {
-                return '';
-            }
-
-            if (node.hasAttribute('data-editor-emoji-token')) {
-                return node.getAttribute('data-editor-emoji-token') || '';
-            }
-
-            if (node.hasAttribute('data-editor-emoji-marker')) {
-                return '';
-            }
-
-            if (node.tagName === 'BR') {
-                return '<br>';
-            }
-
-            const children = Array.from(node.childNodes).map(serializeEditorNode).join('');
-
-            if (node.tagName === 'LI') {
-                const list = node.parentElement;
-                let depth = 0;
-                let ancestor = list?.parentElement || null;
-
-                while (ancestor && ancestor !== editorSurface) {
-                    if (ancestor.tagName === 'LI') {
-                        depth += 1;
-                    }
-                    ancestor = ancestor.parentElement;
-                }
-
-                const marker = list?.tagName === 'OL'
-                    ? `${Array.from(list.children).indexOf(node) + 1}. `
-                    : '• ';
-
-                return `${'\u2003'.repeat(depth)}${marker}${children}<br>`;
-            }
-
-            if (node.tagName === 'UL' || node.tagName === 'OL') {
-                return children;
-            }
-
-            const tagMap = {
-                B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', INS: 'u',
-                S: 's', STRIKE: 's', DEL: 's', CODE: 'code', PRE: 'pre', BLOCKQUOTE: 'blockquote',
-                'TG-SPOILER': 'tg-spoiler',
-            };
-            const tag = tagMap[node.tagName];
-
-            if (tag) {
-                return `<${tag}>${children}</${tag}>`;
-            }
-
-            if (node.tagName === 'A') {
-                const href = (node.getAttribute('href') || '').trim();
-                return /^(https?:|tg:)/i.test(href)
-                    ? `<a href="${escapeHtml(href)}">${children}</a>`
-                    : children;
-            }
-
-            if (node.tagName === 'DIV' || node.tagName === 'P') {
-                return `${children}<br>`;
-            }
-
-            return children;
+            telegramEditor?.setContent(value, parseModeInput.value);
+            telegramEditor?.setMode(parseModeInput.value);
+            bodyInput.value = telegramEditor?.getValue(parseModeInput.value) || '';
         }
 
         function syncBodyFromEditor() {
-            if (telegramEditor) {
-                bodyInput.value = telegramEditor.getValue();
-                return bodyInput.value;
-            }
-
-            let value = Array.from(editorSurface.childNodes).map(serializeEditorNode).join('')
-                .replace(/<(b|i|u|s|code|pre|blockquote|tg-spoiler)>\s*<\/\1>/gi, '')
-                .replace(/(?:<br>){2,}$/g, '<br>')
-                .replace(/<br>$/g, '');
-
-            if ((parseModeInput.value || '').toUpperCase() !== 'HTML') {
-                const plain = document.createElement('div');
-                plain.innerHTML = value.replace(/<br>/g, '\n');
-                value = plain.textContent || '';
-            }
-
-            bodyInput.value = value;
-            return value;
-        }
-
-        function rememberEditorSelection() {
-            const selection = window.getSelection();
-            if (!selection || selection.rangeCount === 0) {
-                syncEditorToolbarState(null);
-                return;
-            }
-
-            const range = selection.getRangeAt(0);
-            if (editorSurface.contains(range.commonAncestorContainer)) {
-                lastEditorRange = range.cloneRange();
-                syncEditorToolbarState(range);
-            } else if (!richEditor.contains(document.activeElement)) {
-                syncEditorToolbarState(null);
-            }
-        }
-
-        function focusEditorRange() {
-            editorSurface.focus();
-            const selection = window.getSelection();
-            if (!selection) {
-                return null;
-            }
-
-            selection.removeAllRanges();
-            const range = lastEditorRange && editorSurface.contains(lastEditorRange.commonAncestorContainer)
-                ? lastEditorRange
-                : document.createRange();
-
-            if (!lastEditorRange || !editorSurface.contains(range.commonAncestorContainer)) {
-                range.selectNodeContents(editorSurface);
-                range.collapse(false);
-            }
-
-            selection.addRange(range);
-            return range;
-        }
-
-        function removeEmojiInsertionMarker() {
-            if (!emojiInsertionMarker?.isConnected) {
-                emojiInsertionMarker = null;
-                return;
-            }
-
-            const range = document.createRange();
-            range.setStartBefore(emojiInsertionMarker);
-            range.collapse(true);
-            emojiInsertionMarker.remove();
-            lastEditorRange = range.cloneRange();
-            emojiInsertionMarker = null;
-        }
-
-        function placeEmojiInsertionMarker() {
-            removeEmojiInsertionMarker();
-            const selection = window.getSelection();
-            let range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
-
-            if (!range || !editorSurface.contains(range.commonAncestorContainer)) {
-                range = lastEditorRange && editorSurface.contains(lastEditorRange.commonAncestorContainer)
-                    ? lastEditorRange.cloneRange()
-                    : document.createRange();
-
-                if (!lastEditorRange || !editorSurface.contains(range.commonAncestorContainer)) {
-                    range.selectNodeContents(editorSurface);
-                    range.collapse(false);
-                }
-            }
-
-            range.collapse(false);
-            emojiInsertionMarker = document.createElement('span');
-            emojiInsertionMarker.dataset.editorEmojiMarker = '1';
-            emojiInsertionMarker.setAttribute('aria-hidden', 'true');
-            range.insertNode(emojiInsertionMarker);
+            bodyInput.value = telegramEditor?.getValue(parseModeInput.value) || '';
+            return bodyInput.value;
         }
 
         function insertEmojiAtCursor(emoji) {
-            if (telegramEditor) {
-                parseModeInput.value = 'HTML';
-                telegramEditor.insertEmoji(emoji);
-                syncBodyFromEditor();
-                return;
-            }
-
-            let range = null;
-
-            if (emojiInsertionMarker?.isConnected) {
-                range = document.createRange();
-                range.setStartBefore(emojiInsertionMarker);
-                range.collapse(true);
-                emojiInsertionMarker.remove();
-                emojiInsertionMarker = null;
-            } else {
-                range = focusEditorRange();
-            }
-
-            if (!range) {
-                return;
-            }
-
-            range.deleteContents();
-            const holder = document.createElement('span');
-            holder.className = 'template-editor-emoji';
-            holder.contentEditable = 'false';
-            holder.dataset.editorEmojiToken = emoji.token;
-            holder.innerHTML = emojiVisualMarkup(emoji, 'template-inline-emoji');
-            const spacer = document.createTextNode('\u200B');
-            range.insertNode(spacer);
-            range.insertNode(holder);
-            range.setStartAfter(spacer);
-            range.collapse(true);
-
-            editorSurface.focus();
-            const selection = window.getSelection();
-            selection?.removeAllRanges();
-            selection?.addRange(range);
-            lastEditorRange = range.cloneRange();
-            bindCustomEmojiPreviews(holder);
             parseModeInput.value = 'HTML';
+            currentParseMode = 'HTML';
+            telegramEditor?.setMode('HTML');
+            telegramEditor?.insertEmoji(emoji);
             syncBodyFromEditor();
-        }
-
-        function applyEditorCommand(command) {
-            const range = focusEditorRange();
-            if (!range) {
-                return;
-            }
-
-            const tagMap = {
-                bold: 'b',
-                italic: 'i',
-                underline: 'u',
-                strikeThrough: 's',
-                inlineCode: 'code',
-                spoiler: 'tg-spoiler',
-            };
-            const tagName = tagMap[command];
-
-            if (range.collapsed) {
-                if (['bold', 'italic', 'underline', 'strikeThrough', 'removeFormat'].includes(command)) {
-                    document.execCommand(command, false);
-                } else if (tagName) {
-                    const formatted = document.createElement(tagName);
-                    const marker = document.createTextNode('\u200B');
-                    formatted.appendChild(marker);
-                    range.insertNode(formatted);
-                    range.setStart(marker, marker.length);
-                    range.collapse(true);
-
-                    const selection = window.getSelection();
-                    selection?.removeAllRanges();
-                    selection?.addRange(range);
-                    lastEditorRange = range.cloneRange();
-                }
-
-                rememberEditorSelection();
-                return;
-            }
-
-            if (command === 'removeFormat') {
-                const formattedBlocks = Array.from(editorSurface.querySelectorAll('blockquote, pre'))
-                    .filter((block) => range.intersectsNode(block));
-                const formattedLists = Array.from(editorSurface.querySelectorAll('ul, ol'))
-                    .filter((list) => range.intersectsNode(list));
-                const formattedInline = Array.from(editorSurface.querySelectorAll('a, code, tg-spoiler'))
-                    .filter((element) => range.intersectsNode(element));
-                const protectedEmojis = Array.from(editorSurface.querySelectorAll('[data-editor-emoji-token]'))
-                    .filter((emoji) => range.intersectsNode(emoji))
-                    .map((emoji, index) => {
-                        const marker = document.createTextNode(`\uE000${index}\uE001`);
-                        const clone = emoji.cloneNode(true);
-                        emoji.replaceWith(marker);
-
-                        return { marker, clone };
-                    });
-
-                document.execCommand('removeFormat', false);
-                document.execCommand('unlink', false);
-
-                protectedEmojis.forEach(({ marker, clone }) => {
-                    if (marker.isConnected) {
-                        marker.replaceWith(clone);
-                    }
-                });
-
-                // Block formatting wraps the selection, so convert affected blocks to normal paragraphs.
-                formattedBlocks.forEach((block) => {
-                    if (!block.isConnected) {
-                        return;
-                    }
-
-                    const paragraph = document.createElement('div');
-                    paragraph.append(...block.childNodes);
-                    block.replaceWith(paragraph);
-                });
-
-                formattedLists.forEach((list) => {
-                    if (!list.isConnected) {
-                        return;
-                    }
-
-                    const paragraphs = document.createDocumentFragment();
-                    Array.from(list.children).forEach((item) => {
-                        const paragraph = document.createElement('div');
-                        paragraph.append(...item.childNodes);
-                        paragraphs.appendChild(paragraph);
-                    });
-                    list.replaceWith(paragraphs);
-                });
-
-                formattedInline.forEach((element) => {
-                    if (element.isConnected) {
-                        element.replaceWith(...element.childNodes);
-                    }
-                });
-
-                bindCustomEmojiPreviews(editorSurface);
-            } else {
-                if (!tagName) {
-                    return;
-                }
-
-                const startElement = range.startContainer instanceof HTMLElement
-                    ? range.startContainer
-                    : range.startContainer.parentElement;
-                const existingFormat = startElement?.closest(tagName);
-
-                if (existingFormat && editorSurface.contains(existingFormat) && existingFormat.contains(range.endContainer)) {
-                    const firstChild = existingFormat.firstChild;
-                    const lastChild = existingFormat.lastChild;
-                    existingFormat.replaceWith(...existingFormat.childNodes);
-
-                    if (firstChild && lastChild) {
-                        range.setStartBefore(firstChild);
-                        range.setEndAfter(lastChild);
-                    }
-                } else {
-                    const formatted = document.createElement(tagName);
-                    formatted.appendChild(range.extractContents());
-                    range.insertNode(formatted);
-                    range.selectNodeContents(formatted);
-                }
-            }
-
-            const selection = window.getSelection();
-            selection?.removeAllRanges();
-            selection?.addRange(range);
-            lastEditorRange = range.cloneRange();
-            syncEditorToolbarState(range);
-        }
-
-        function applyEditorBlock(tagName) {
-            const range = focusEditorRange();
-            if (!range) {
-                return;
-            }
-
-            if (range.collapsed) {
-                document.execCommand('formatBlock', false, tagName);
-                rememberEditorSelection();
-                return;
-            }
-
-            const block = document.createElement(tagName);
-            block.appendChild(range.extractContents());
-            range.insertNode(block);
-            range.selectNodeContents(block);
-
-            const selection = window.getSelection();
-            selection?.removeAllRanges();
-            selection?.addRange(range);
-            lastEditorRange = range.cloneRange();
-            syncEditorToolbarState(range);
-        }
-
-        function applyEditorLink() {
-            const range = focusEditorRange();
-            if (!range) {
-                return;
-            }
-
-            const startElement = range.startContainer instanceof HTMLElement
-                ? range.startContainer
-                : range.startContainer.parentElement;
-            const existingLink = startElement?.closest('a');
-            const enteredUrl = window.prompt('Nhập liên kết (https://... hoặc tg://...):', existingLink?.getAttribute('href') || 'https://');
-
-            if (enteredUrl === null) {
-                return;
-            }
-
-            const url = enteredUrl.trim();
-
-            if (url === '') {
-                document.execCommand('unlink', false);
-                rememberEditorSelection();
-                return;
-            }
-
-            if (!/^(https?:|tg:)/i.test(url)) {
-                window.alert('Liên kết phải bắt đầu bằng http://, https:// hoặc tg://.');
-                return;
-            }
-
-            if (range.collapsed) {
-                const link = document.createElement('a');
-                link.href = url;
-                link.textContent = url;
-                range.insertNode(link);
-                range.setStartAfter(link);
-                range.collapse(true);
-
-                const selection = window.getSelection();
-                selection?.removeAllRanges();
-                selection?.addRange(range);
-                lastEditorRange = range.cloneRange();
-                return;
-            }
-
-            document.execCommand('createLink', false, url);
-            rememberEditorSelection();
-        }
-
-        function applyEditorList(type) {
-            focusEditorRange();
-            document.execCommand(type === 'ordered' ? 'insertOrderedList' : 'insertUnorderedList', false);
-            rememberEditorSelection();
-        }
-
-        function applyEditorIndent(direction) {
-            const range = focusEditorRange();
-            if (!range) {
-                return;
-            }
-
-            const startElement = range.startContainer instanceof HTMLElement
-                ? range.startContainer
-                : range.startContainer.parentElement;
-
-            if (startElement?.closest('li')) {
-                document.execCommand(direction, false);
-                rememberEditorSelection();
-                return;
-            }
-
-            const blockTags = new Set(['DIV', 'P', 'BLOCKQUOTE', 'PRE']);
-            const lines = [];
-            let inlineLine = [];
-
-            const flushInlineLine = () => {
-                if (inlineLine.length > 0) {
-                    lines.push({ container: editorSurface, nodes: inlineLine });
-                    inlineLine = [];
-                }
-            };
-
-            Array.from(editorSurface.childNodes).forEach((node) => {
-                if (node instanceof HTMLElement && node.tagName === 'BR') {
-                    flushInlineLine();
-                    return;
-                }
-
-                if (node instanceof HTMLElement && blockTags.has(node.tagName)) {
-                    flushInlineLine();
-                    lines.push({ container: node, nodes: [node] });
-                    return;
-                }
-
-                inlineLine.push(node);
-            });
-            flushInlineLine();
-
-            const selectedLines = lines.filter(({ nodes }) => nodes.some((node) => {
-                try {
-                    return range.intersectsNode(node);
-                } catch (error) {
-                    return false;
-                }
-            }));
-
-            selectedLines.forEach(({ container, nodes }) => {
-                const firstNode = container === editorSurface ? nodes[0] : container.firstChild;
-
-                if (direction === 'indent') {
-                    container.insertBefore(document.createTextNode('\u2003'), firstNode || null);
-                    return;
-                }
-
-                const leadingNode = firstNode?.nodeType === Node.TEXT_NODE
-                    ? firstNode
-                    : firstNode?.firstChild;
-
-                if (leadingNode?.nodeType === Node.TEXT_NODE && leadingNode.textContent?.startsWith('\u2003')) {
-                    leadingNode.textContent = leadingNode.textContent.slice(1);
-                    if (leadingNode.textContent === '') {
-                        leadingNode.remove();
-                    }
-                }
-            });
-
-            if (selectedLines.length === 0 && range.collapsed && direction === 'indent') {
-                document.execCommand('insertText', false, '\u2003');
-            }
-
-            rememberEditorSelection();
         }
 
         function bindEmojiGridEvents() {
@@ -1343,16 +707,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     const slug = button.getAttribute('data-emoji-slug');
                     const emoji = emojiMap.get(String(slug || '').toLowerCase());
 
-                    if (emoji) {
-                        insertEmojiAtCursor(emoji);
-                        if (slug) {
-                            pushRecent(slug);
-                        }
-                        syncEmojiTileState();
-                        renderEmojiGrid();
-                        setEmojiPickerOpen(false);
-                        scheduleTemplatePreview();
-                    }
+                    if (!emoji) return;
+
+                    insertEmojiAtCursor(emoji);
+                    if (slug) pushRecent(slug);
+                    syncEmojiTileState();
+                    renderEmojiGrid();
+                    setEmojiPickerOpen(false);
+                    scheduleTemplatePreview();
                 });
             });
         }
@@ -1438,74 +800,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }, 180);
         }
 
-        // Tiptap owns input, selection, paste, and toolbar events. Keep the legacy
-        // handlers isolated so they cannot execute a second command on the editor.
-        if (!telegramEditor) {
-            editorSurface.addEventListener('input', () => {
-                syncBodyFromEditor();
-                queueMicrotask(rememberEditorSelection);
-                requestAnimationFrame(rememberEditorSelection);
-                scheduleTemplatePreview();
-            });
-            editorSurface.addEventListener('keyup', rememberEditorSelection);
-            editorSurface.addEventListener('mouseup', rememberEditorSelection);
-            editorSurface.addEventListener('focus', rememberEditorSelection);
-            editorSurface.addEventListener('paste', (event) => {
-                event.preventDefault();
-                document.execCommand('insertText', false, event.clipboardData?.getData('text/plain') || '');
-            });
-            document.addEventListener('selectionchange', rememberEditorSelection);
-
-            editorCommandButtons.forEach((button) => {
-                button.addEventListener('mousedown', (event) => event.preventDefault());
-                button.addEventListener('click', () => {
-                    applyEditorCommand(button.getAttribute('data-editor-command') || '');
-                    parseModeInput.value = 'HTML';
-                    syncBodyFromEditor();
-                    scheduleTemplatePreview();
-                });
-            });
-
-            editorBlockButtons.forEach((button) => {
-                button.addEventListener('mousedown', (event) => event.preventDefault());
-                button.addEventListener('click', () => {
-                    applyEditorBlock(button.getAttribute('data-editor-block') || 'blockquote');
-                    parseModeInput.value = 'HTML';
-                    syncBodyFromEditor();
-                    scheduleTemplatePreview();
-                });
-            });
-
-            editorActionButtons.forEach((button) => {
-                button.addEventListener('mousedown', (event) => event.preventDefault());
-                button.addEventListener('click', () => {
-                    const action = button.getAttribute('data-editor-action') || '';
-
-                    if (action === 'link') {
-                        applyEditorLink();
-                    } else if (action === 'unorderedList') {
-                        applyEditorList('unordered');
-                    } else if (action === 'orderedList') {
-                        applyEditorList('ordered');
-                    } else if (action === 'indent' || action === 'outdent') {
-                        applyEditorIndent(action);
-                    }
-
-                    parseModeInput.value = 'HTML';
-                    syncBodyFromEditor();
-                    scheduleTemplatePreview();
-                });
-            });
-        }
-
         emojiPickerToggle.addEventListener('pointerdown', (event) => {
             event.preventDefault();
-            if (telegramEditor) {
-                telegramEditor.focus();
-                return;
-            }
-            rememberEditorSelection();
-            placeEmojiInsertionMarker();
+            telegramEditor?.focus();
         });
         emojiPickerToggle.addEventListener('click', () => {
             setEmojiPickerOpen(emojiPickerPopover.hidden);
@@ -1530,7 +827,7 @@ document.addEventListener('DOMContentLoaded', () => {
         function handleEmojiPickerEscape(event) {
             if (event.key === 'Escape' && !emojiPickerPopover.hidden) {
                 setEmojiPickerOpen(false);
-                editorSurface.focus();
+                telegramEditor?.focus();
             }
         }
 
@@ -1539,8 +836,24 @@ document.addEventListener('DOMContentLoaded', () => {
         emojiPickerMobileQuery.addEventListener('change', positionEmojiPicker);
 
         parseModeInput.addEventListener('change', () => {
-            syncBodyFromEditor();
-            setEditorContent(bodyInput.value);
+            const nextMode = parseModeInput.value || 'HTML';
+
+            if (
+                currentParseMode === 'HTML'
+                && nextMode !== 'HTML'
+                && telegramEditor?.hasRichContent()
+                && !window.confirm('Chuyển khỏi HTML sẽ loại bỏ định dạng, danh sách và Premium Emoji trong nội dung. Bạn có muốn tiếp tục?')
+            ) {
+                parseModeInput.value = currentParseMode;
+                telegramEditor.setMode(currentParseMode);
+                return;
+            }
+
+            bodyInput.value = telegramEditor?.getValue(nextMode) || '';
+            currentParseMode = nextMode;
+            telegramEditor?.setContent(bodyInput.value, currentParseMode);
+            telegramEditor?.setMode(currentParseMode);
+            bodyInput.value = telegramEditor?.getValue(currentParseMode) || '';
             scheduleTemplatePreview();
         });
         emojiPickerSearch?.addEventListener('input', renderEmojiGrid);
@@ -1576,7 +889,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (templatePreviewTimer !== null) {
                     clearTimeout(templatePreviewTimer);
                 }
-                document.removeEventListener('selectionchange', rememberEditorSelection);
                 document.removeEventListener('pointerdown', handleEmojiPickerOutsideClick);
                 document.removeEventListener('keydown', handleEmojiPickerEscape);
                 emojiPickerMobileQuery.removeEventListener('change', positionEmojiPicker);

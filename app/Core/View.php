@@ -8,6 +8,12 @@ class View
 {
     public static function make(string $view, array $data = [], string $layout = 'app'): string
     {
+        if (!headers_sent()) {
+            // Revalidate HTML so its content-hashed asset URLs are never stale.
+            header('Cache-Control: private, no-cache, must-revalidate, max-age=0');
+            header('Pragma: no-cache');
+        }
+
         $viewPath = base_path('views/' . $view . '.php');
         $layoutPath = base_path('views/layouts/' . $layout . '.php');
 

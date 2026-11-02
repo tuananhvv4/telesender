@@ -78,11 +78,6 @@ if (!function_exists('asset')) {
         $normalizedPath = ltrim($path, '/');
         $assetUrl = url('assets/' . $normalizedPath);
         $forcedVersion = trim((string) env('APP_ASSET_VERSION', ''));
-
-        if ($forcedVersion !== '') {
-            return $assetUrl . '?v=' . rawurlencode($forcedVersion);
-        }
-
         static $versionCache = [];
 
         if (!array_key_exists($normalizedPath, $versionCache)) {
@@ -98,11 +93,59 @@ if (!function_exists('asset')) {
 
         $version = $versionCache[$normalizedPath];
 
+        if ($forcedVersion !== '') {
+            $version = $version === null || $version === ''
+                ? $forcedVersion
+                : $forcedVersion . '-' . $version;
+        }
+
         if ($version === null || $version === '') {
             return $assetUrl;
         }
 
         return $assetUrl . '?v=' . rawurlencode((string) $version);
+    }
+}
+
+if (!function_exists('app_asset_version')) {
+    /**
+     * Return one fingerprint for all files that can be served as application assets.
+     * The fingerprint changes when a bundle, stylesheet, font, or icon is deployed.
+     */
+    function app_asset_version(): string
+    {
+        $hasher = hash_init('sha256');
+        $assetRoot = public_path('assets');
+        $files = [];
+
+        if (is_dir($assetRoot)) {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($assetRoot, FilesystemIterator::SKIP_DOTS)
+            );
+
+            foreach ($iterator as $file) {
+                if (!$file->isFile()) {
+                    continue;
+                }
+
+                $relativePath = str_replace(DIRECTORY_SEPARATOR, '/', substr($file->getPathname(), strlen($assetRoot) + 1));
+                $files[$relativePath] = $file->getPathname();
+            }
+        }
+
+        ksort($files);
+
+        foreach ($files as $relativePath => $filePath) {
+            hash_update($hasher, $relativePath . "\0");
+            hash_update($hasher, (string) (md5_file($filePath) ?: ''));
+        }
+
+        $forcedVersion = trim((string) env('APP_ASSET_VERSION', ''));
+        if ($forcedVersion !== '') {
+            hash_update($hasher, "forced\0" . $forcedVersion);
+        }
+
+        return hash_final($hasher);
     }
 }
 
