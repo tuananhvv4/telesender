@@ -261,6 +261,7 @@
                 <select class="select" name="country_code" aria-label="Mã quốc gia" required>
                     <option value="+84" selected>VN +84</option>
                     <option value="+1">US/CA +1</option>
+                    <option value="+56">CL +56</option>
                     <option value="+86">CN +86</option>
                     <option value="+852">HK +852</option>
                     <option value="+853">MO +853</option>
