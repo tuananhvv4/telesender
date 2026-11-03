@@ -9,6 +9,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Models\MessageLabel;
 use App\Models\MessageTemplate;
+use App\Models\SavedMessageSnapshot;
 use App\Models\TelegramAccount;
 use App\Services\CustomEmojiService;
 use App\Services\PresetService;
@@ -31,6 +32,14 @@ class MessageTemplateController extends Controller
         $perPage = pagination_per_page(15, [10, 15, 20, 30, 50]);
         $result = $this->templates->paginateForUser($userId, (int) $request->query('page', 1), $perPage, $searchQuery);
         $templates = $result['items'];
+        $snapshots = (new SavedMessageSnapshot())->forTemplates(
+            $userId,
+            array_map(static fn (array $template): int => (int) $template['id'], $templates)
+        );
+        foreach ($templates as &$template) {
+            $template['saved_snapshot'] = $snapshots[(int) $template['id']] ?? null;
+        }
+        unset($template);
 
         $this->render('templates/index', [
             'title' => 'Message Templates',
@@ -135,10 +144,6 @@ class MessageTemplateController extends Controller
         if ($account === null || (int) ($account['is_deleted'] ?? 0) === 1 || (string) ($account['session_status'] ?? '') !== 'active') {
             $this->redirectWith('/templates', error: 'Hãy chọn Telegram account đã đăng nhập.');
         }
-        if ($name === '') {
-            $this->redirectWith('/templates', error: 'Tên mẫu forward là bắt buộc.');
-        }
-
         try {
             $message = (new TelegramSavedMessageService(new TelegramService()))->find(
                 $account,
@@ -155,27 +160,55 @@ class MessageTemplateController extends Controller
         if ($preview === '') {
             $preview = '[' . (string) ($message['media_type'] ?? 'media') . ']';
         }
+        if ($name === '') {
+            $name = $this->savedMessageDefaultName($message);
+        }
         $messageId = (int) $message['telegram_message_id'];
-        $this->templates->create([
-            'user_id' => $userId,
-            'label_id' => $request->input('label_id') ? (int) $request->input('label_id') : null,
-            'name' => $name,
-            'body' => $preview,
-            'parse_mode' => 'TEXT',
-            'mode' => 'forward',
-            'source_account_id' => (int) $account['id'],
-            'source_message_id' => $messageId,
-            'source_message_ids_json' => json_encode([$messageId]),
-            'source_preview' => mb_substr($preview, 0, 500),
-            'source_media_type' => $message['media_type'] ?? null,
-            'source_message_date' => $message['telegram_created_at'] ?? null,
-            'origin' => 'manual',
-            'is_active' => $request->input('is_active') ? 1 : 0,
-            'created_at' => gmdate('Y-m-d H:i:s'),
-            'updated_at' => gmdate('Y-m-d H:i:s'),
-        ]);
+        app()->db()->transaction(function () use ($userId, $account, $request, $name, $preview, $message, $messageId): void {
+            $templateId = $this->templates->create([
+                'user_id' => $userId,
+                'label_id' => $request->input('label_id') ? (int) $request->input('label_id') : null,
+                'name' => $name,
+                'body' => $preview,
+                'parse_mode' => 'TEXT',
+                'mode' => 'forward',
+                'source_account_id' => (int) $account['id'],
+                'source_message_id' => $messageId,
+                'source_message_ids_json' => json_encode([$messageId]),
+                'source_preview' => mb_substr($preview, 0, 500),
+                'source_media_type' => $message['media_type'] ?? null,
+                'source_message_date' => $message['telegram_created_at'] ?? null,
+                'origin' => 'manual',
+                'is_active' => $request->input('is_active') ? 1 : 0,
+                'created_at' => gmdate('Y-m-d H:i:s'),
+                'updated_at' => gmdate('Y-m-d H:i:s'),
+            ]);
+            (new SavedMessageSnapshot())->createFromMessage($userId, (int) $account['id'], $templateId, $message);
+        });
 
         $this->redirectWith('/templates', success: 'Đã tạo mẫu forward từ Saved Messages.');
+    }
+
+    private function savedMessageDefaultName(array $message): string
+    {
+        $text = trim((string) ($message['message_text'] ?? ''));
+        if ($text !== '') {
+            $text = preg_replace('/\s+/u', ' ', $text) ?? $text;
+            return mb_substr($text, 0, 60) . (mb_strlen($text) > 60 ? '...' : '');
+        }
+
+        $media = trim((string) ($message['media_type'] ?? ''));
+        $labels = [
+            'photo' => 'Ảnh', 'video' => 'Video', 'document' => 'Tài liệu',
+            'audio' => 'Âm thanh', 'voice' => 'Tin nhắn thoại', 'sticker' => 'Sticker',
+        ];
+        $timezone = (string) config('app.timezone', 'Asia/Ho_Chi_Minh');
+        try {
+            $now = (new \DateTimeImmutable('now', new \DateTimeZone($timezone)))->format('d/m/Y H:i');
+        } catch (\Throwable) {
+            $now = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Ho_Chi_Minh')))->format('d/m/Y H:i');
+        }
+        return 'Saved Messages · ' . ($labels[$media] ?? 'Nội dung') . ' · ' . $now;
     }
 
     public function delete(Request $request): void

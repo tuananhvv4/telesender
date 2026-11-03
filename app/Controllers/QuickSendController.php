@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Controller;
 use App\Core\Request;
 use App\Models\MessageTemplate;
+use App\Models\SavedMessageSnapshot;
 use App\Models\ScheduleJob;
 use App\Models\TelegramAccount;
 use App\Models\TelegramGroup;
@@ -198,24 +199,28 @@ class QuickSendController extends Controller
             if ($preview === '') {
                 $preview = '[' . (string) ($message['media_type'] ?? 'media') . ']';
             }
-            return $this->templates->create([
-                'user_id' => $userId,
-                'label_id' => null,
-                'name' => $name,
-                'body' => $preview,
-                'parse_mode' => 'TEXT',
-                'mode' => 'forward',
-                'source_account_id' => (int) $account['id'],
-                'source_message_id' => (int) $message['telegram_message_id'],
-                'source_message_ids_json' => json_encode([(int) $message['telegram_message_id']]),
-                'source_preview' => mb_substr($preview, 0, 500),
-                'source_media_type' => $message['media_type'] ?? null,
-                'source_message_date' => $message['telegram_created_at'] ?? null,
-                'origin' => 'quick_send',
-                'is_active' => 1,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
+            return app()->db()->transaction(function () use ($userId, $account, $name, $preview, $message, $now): int {
+                $templateId = $this->templates->create([
+                    'user_id' => $userId,
+                    'label_id' => null,
+                    'name' => $name,
+                    'body' => $preview,
+                    'parse_mode' => 'TEXT',
+                    'mode' => 'forward',
+                    'source_account_id' => (int) $account['id'],
+                    'source_message_id' => (int) $message['telegram_message_id'],
+                    'source_message_ids_json' => json_encode([(int) $message['telegram_message_id']]),
+                    'source_preview' => mb_substr($preview, 0, 500),
+                    'source_media_type' => $message['media_type'] ?? null,
+                    'source_message_date' => $message['telegram_created_at'] ?? null,
+                    'origin' => 'quick_send',
+                    'is_active' => 1,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+                (new SavedMessageSnapshot())->createFromMessage($userId, (int) $account['id'], $templateId, $message);
+                return $templateId;
+            });
         }
 
         $body = trim((string) $request->input('body'));

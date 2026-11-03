@@ -95,6 +95,7 @@ class TelegramMessageNormalizer
                 'sender_name' => $senderName,
                 'is_outgoing' => $outgoing ? 1 : 0,
                 'message_text' => $text !== '' ? $text : null,
+                'entities' => is_array($message['entities'] ?? null) ? $message['entities'] : null,
                 'reply_to_message_id' => isset($reply['reply_to_msg_id']) ? (int) $reply['reply_to_msg_id'] : null,
                 'reply_to_top_id' => isset($reply['reply_to_top_id']) ? (int) $reply['reply_to_top_id'] : null,
                 'topic_id' => isset($reply['reply_to_top_id']) ? (int) $reply['reply_to_top_id'] : null,

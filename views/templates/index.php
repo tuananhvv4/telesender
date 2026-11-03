@@ -23,6 +23,15 @@ foreach ($templates as $template) {
         'parse_mode' => (string) ($template['parse_mode'] ?? 'HTML'),
         'is_active' => (int) ($template['is_active'] ?? 1),
         'mode' => (string) ($template['mode'] ?? 'text'),
+        'saved_snapshot' => ($template['saved_snapshot'] ?? null) ? [
+            'message_text' => (string) ($template['saved_snapshot']['message_text'] ?? ''),
+            'media_type' => (string) ($template['saved_snapshot']['media_type'] ?? ''),
+            'media_file_name' => (string) ($template['saved_snapshot']['media_file_name'] ?? ''),
+            'media_mime_type' => (string) ($template['saved_snapshot']['media_mime_type'] ?? ''),
+            'media_size' => $template['saved_snapshot']['media_size'] !== null ? (int) $template['saved_snapshot']['media_size'] : null,
+            'telegram_created_at' => (string) ($template['saved_snapshot']['telegram_created_at'] ?? ''),
+            'telegram_message_id' => (int) ($template['saved_snapshot']['telegram_message_id'] ?? 0),
+        ] : null,
     ];
 }
 ?>
@@ -104,6 +113,7 @@ foreach ($templates as $template) {
                     <div class="inline-actions tc-template-actions">
                         <a class="tc-icon-button" href="<?= e(url('/schedules?message_template_id=' . (int) $template['id'])) ?>" title="Xem lịch gửi" aria-label="Xem lịch gửi"><i class="fa-regular fa-paper-plane" aria-hidden="true"></i></a>
                         <?php if ($isForwardTemplate): ?>
+                            <?php if (!empty($template['saved_snapshot'])): ?><button class="tc-icon-button" type="button" data-forward-template-view="<?= e((string) $template['id']) ?>" title="Xem nội dung đã lưu" aria-label="Xem nội dung đã lưu"><i class="fa-regular fa-eye" aria-hidden="true"></i></button><?php endif; ?>
                             <button class="tc-icon-button" type="button" data-forward-template-edit="<?= e((string) $template['id']) ?>" title="Đổi tên mẫu" aria-label="Đổi tên mẫu"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
                         <?php else: ?>
                             <button class="tc-icon-button" type="button" data-template-edit="<?= e((string) $template['id']) ?>" title="Sửa mẫu" aria-label="Sửa mẫu"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
@@ -316,16 +326,34 @@ foreach ($templates as $template) {
     <form class="form-grid" method="post" action="<?= e(url('/templates/forward')) ?>" data-forward-template-form>
         <?= csrf_field() ?>
         <div class="form-feedback" data-form-feedback hidden></div>
-        <div class="grid grid-2">
-            <div class="field"><label>Tên mẫu</label><input class="input" name="name" required placeholder="Ví dụ: Album sản phẩm mới"></div>
-            <div class="field"><label>Telegram account nguồn</label><select class="select" name="source_account_id" required data-forward-account><option value="">Chọn account</option><?php foreach ($telegramAccounts as $account): ?><option value="<?= e((string) $account['id']) ?>" <?= ($account['session_status'] ?? '') !== 'active' ? 'disabled' : '' ?>><?= e((string) $account['name']) ?></option><?php endforeach; ?></select></div>
+        <div class="field">
+            <label for="forward_template_account">Telegram account nguồn</label>
+            <select class="select" id="forward_template_account" name="source_account_id" required data-forward-account><option value="">Chọn account</option><?php foreach ($telegramAccounts as $account): ?><option value="<?= e((string) $account['id']) ?>" <?= ($account['session_status'] ?? '') !== 'active' ? 'disabled' : '' ?>><?= e((string) $account['name']) ?></option><?php endforeach; ?></select>
         </div>
-        <div class="quick-saved-head"><span class="small muted">Chọn tin nhắn cần forward nguyên bản, gồm caption và media.</span><button class="button secondary sm" type="button" data-forward-load><i class="fa-solid fa-rotate"></i> Tải Saved Messages</button></div>
+        <div class="quick-saved-head tc-forward-selection-head"><span class="small muted">Chọn tin nhắn trước, sau đó mới đặt tên mẫu nếu cần.</span><button class="button secondary sm" type="button" data-forward-load><i class="fa-solid fa-rotate"></i> Tải tin nhắn</button></div>
         <input type="hidden" name="source_message_id" data-forward-message-id>
-        <div class="quick-saved-grid" data-forward-list><div class="muted">Chọn account rồi tải Saved Messages.</div></div>
-        <label class="checkbox-row"><input type="checkbox" name="is_active" value="1" checked><span>Cho phép sử dụng mẫu forward này</span></label>
-        <div class="actions"><button class="button primary" type="submit" data-loading-text="Đang lưu...">Lưu mẫu forward</button><button class="button secondary" type="button" data-crud-modal-close>Hủy</button></div>
+        <div class="quick-saved-grid" data-forward-list><div class="muted">Chọn account rồi tải tin nhắn đã lưu.</div></div>
+        <section class="tc-forward-selection" data-forward-selected hidden>
+            <div class="tc-forward-selection-head"><div><strong>Nội dung đã chọn</strong><span class="small muted">Bản xem trước sẽ được lưu để bạn xem lại sau này.</span></div></div>
+            <div class="tc-forward-preview" data-forward-preview></div>
+            <div class="grid grid-2 tc-forward-meta" data-forward-meta></div>
+            <div class="field" data-forward-name-wrap hidden>
+                <label for="forward_template_name">Tên mẫu (không bắt buộc)</label>
+                <input class="input" id="forward_template_name" name="name" maxlength="190" placeholder="Để trống để hệ thống tự đặt tên" data-forward-name>
+            </div>
+            <label class="checkbox-row"><input type="checkbox" name="is_active" value="1" checked><span>Cho phép sử dụng mẫu forward này</span></label>
+        </section>
+        <div class="actions"><button class="button primary" type="submit" data-loading-text="Đang lưu..." disabled data-forward-submit>Lưu mẫu forward</button><button class="button secondary" type="button" data-crud-modal-close>Hủy</button></div>
     </form>
+</template>
+
+<template id="forward_template_viewer">
+    <div class="tc-forward-viewer">
+        <div class="tc-forward-viewer-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>Đây là bản lưu nội dung để xem lại. Khi gửi, hệ thống vẫn chuyển tiếp tin nhắn gốc từ Telegram.</span></div>
+        <div class="tc-forward-viewer-content" data-forward-viewer-content></div>
+        <div class="tc-forward-viewer-meta" data-forward-viewer-meta></div>
+        <div class="actions"><button class="button secondary" type="button" data-crud-modal-close>Đóng</button></div>
+    </div>
 </template>
 
 <script src="<?= e(asset('saved-template.js')) ?>" defer></script>
@@ -355,6 +383,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const createButton = document.getElementById('open_template_create');
     const editorTemplate = document.getElementById('template_editor_template');
     const forwardRenameTemplate = document.getElementById('forward_template_rename');
+    const forwardViewerTemplate = document.getElementById('forward_template_viewer');
     let templateRecords = window.TeleSenderApp?.readJsonScript('[data-template-records]', {}) || {};
 
     if (!editorTemplate || !window.TeleSenderCrudModal || !window.TeleSenderApp) {
@@ -988,12 +1017,63 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 20);
     }
 
+    function openForwardViewModal(templateId) {
+        const record = templateRecords[String(templateId)] || null;
+        const snapshot = record?.saved_snapshot || null;
+        if (!record || record.mode !== 'forward' || !snapshot || !forwardViewerTemplate) {
+            window.TeleSenderApp.showFlash('error', 'Không tìm thấy nội dung đã lưu.');
+            return;
+        }
+
+        const fragment = forwardViewerTemplate.content.cloneNode(true);
+        const content = fragment.querySelector('[data-forward-viewer-content]');
+        const meta = fragment.querySelector('[data-forward-viewer-meta]');
+        const mediaLabels = {
+            photo: 'Ảnh', video: 'Video', animation: 'Ảnh động', document: 'Tài liệu',
+            audio: 'Âm thanh', voice: 'Tin nhắn thoại', video_note: 'Video tròn', sticker: 'Sticker',
+        };
+        const bytes = Number(snapshot.media_size);
+        const size = Number.isFinite(bytes) && bytes > 0
+            ? `${bytes >= 1024 * 1024 ? (bytes / (1024 * 1024)).toFixed(1) + ' MB' : (bytes / 1024).toFixed(0) + ' KB'}`
+            : '';
+        const createdAt = snapshot.telegram_created_at
+            ? new Date(String(snapshot.telegram_created_at).replace(' ', 'T') + 'Z')
+            : null;
+        const createdAtLabel = createdAt && !Number.isNaN(createdAt.getTime())
+            ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(createdAt)
+            : (snapshot.telegram_created_at || '');
+        const details = [
+            ['Loại nội dung', mediaLabels[snapshot.media_type] || (snapshot.message_text ? 'Văn bản' : 'Nội dung')],
+            ['Thời gian', createdAtLabel],
+            ['Tên tệp', snapshot.media_file_name],
+            ['Dung lượng', size],
+            ['Mã tin nhắn Telegram', snapshot.telegram_message_id ? String(snapshot.telegram_message_id) : ''],
+        ].filter((item) => item[1]);
+        content.innerHTML = snapshot.message_text
+            ? `<p>${escapeHtml(snapshot.message_text).replaceAll('\n', '<br>')}</p>`
+            : `<p class="muted">[${escapeHtml(mediaLabels[snapshot.media_type] || 'Nội dung không có văn bản')}]</p>`;
+        meta.innerHTML = details.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('');
+        window.TeleSenderCrudModal.open({
+            title: `Nội dung đã lưu · ${record.name}`,
+            description: 'Bản xem trước được lưu tại thời điểm tạo mẫu.',
+            size: 'md',
+            content: fragment,
+        });
+    }
+
     createButton?.addEventListener('click', () => {
         openTemplateModal('create');
     });
 
     document.addEventListener('click', (event) => {
         const target = event.target instanceof Element ? event.target : null;
+        const forwardViewButton = target?.closest('[data-forward-template-view]');
+
+        if (forwardViewButton) {
+            openForwardViewModal(forwardViewButton.getAttribute('data-forward-template-view'));
+            return;
+        }
+
         const forwardButton = target?.closest('[data-forward-template-edit]');
 
         if (forwardButton) {

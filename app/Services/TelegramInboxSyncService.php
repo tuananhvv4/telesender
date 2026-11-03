@@ -470,6 +470,8 @@ class TelegramInboxSyncService
             $ids = [];
             foreach ($messages as $message) {
                 $ids[] = (int) $message['telegram_message_id'];
+                $messageBindings = $message;
+                unset($messageBindings['entities']);
                 $db->query(
                     'INSERT INTO telegram_inbox_messages (
                         user_id, telegram_account_id, telegram_inbox_dialog_id, telegram_message_id,
@@ -495,7 +497,7 @@ class TelegramInboxSyncService
                         media_source_json = COALESCE(VALUES(media_source_json), media_source_json),
                         telegram_created_at = VALUES(telegram_created_at), edited_at = VALUES(edited_at),
                         raw_type = VALUES(raw_type), updated_at = VALUES(updated_at)',
-                    array_merge($message, [
+                    array_merge($messageBindings, [
                         'user_id' => (int) $dialog['user_id'],
                         'account_id' => (int) $dialog['telegram_account_id'],
                         'dialog_id' => (int) $dialog['id'],

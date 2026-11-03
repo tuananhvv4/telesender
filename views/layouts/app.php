@@ -33,7 +33,7 @@
     <link rel="stylesheet" href="<?= e(asset('telegram-qr.css')) ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <?php
 $currentUser = auth()->user() ?? [];
@@ -105,9 +105,10 @@ if ($isSuperAdmin) {
                 </div>
             </div>
 
-            <div class="sidebar-section-label">Điều hướng</div>
+            <div class="sidebar-navigation">
+                <div class="sidebar-section-label">Điều hướng</div>
 
-            <nav class="nav">
+                <nav class="nav">
                 <a class="nav-link <?= is_active_path('/') ? 'active' : '' ?>" href="<?= e(url('/')) ?>" title="Tổng quan">
                     <span class="nav-icon" aria-hidden="true"><i class="fa-solid fa-gauge-high"></i></span>
                     <span class="nav-text">Tổng quan</span>
@@ -144,11 +145,11 @@ if ($isSuperAdmin) {
                     <span class="nav-icon" aria-hidden="true"><i class="fa-regular fa-bell"></i></span>
                     <span class="nav-text">Thông báo<?= $notificationUnreadCount > 0 ? ' (' . e((string) $notificationUnreadCount) . ')' : '' ?></span>
                 </a>
-            </nav>
+                </nav>
 
-            <?php if ($isSuperAdmin): ?>
-                <div class="sidebar-section-label">Quản trị</div>
-                <nav class="nav nav-admin">
+                <?php if ($isSuperAdmin): ?>
+                    <div class="sidebar-section-label">Quản trị</div>
+                    <nav class="nav nav-admin">
                     <a class="nav-link <?= is_active_path('/admin/inbox') ? 'active' : '' ?>" href="<?= e(url('/admin/inbox')) ?>" title="Hội thoại Telegram">
                         <span class="nav-icon" aria-hidden="true"><i class="fa-regular fa-comments"></i></span>
                         <span class="nav-text">Hội thoại Telegram</span>
@@ -173,8 +174,9 @@ if ($isSuperAdmin) {
                         <span class="nav-icon" aria-hidden="true"><i class="fa-solid fa-gears"></i></span>
                         <span class="nav-text">Worker</span>
                     </a>
-                </nav>
-            <?php endif; ?>
+                    </nav>
+                <?php endif; ?>
+            </div>
 
             <div class="sidebar-footer">
                 <div class="sidebar-user">
@@ -310,7 +312,7 @@ if ($isSuperAdmin) {
 
     <div class="crud-modal" id="crud_modal" hidden aria-hidden="true">
         <div class="crud-modal-backdrop" data-crud-modal-close></div>
-        <div class="crud-modal-dialog" id="crud_modal_dialog" data-size="lg" role="dialog" aria-modal="true" aria-labelledby="crud_modal_title">
+        <div class="crud-modal-dialog" id="crud_modal_dialog" data-size="lg" role="dialog" aria-modal="true" aria-labelledby="crud_modal_title" tabindex="-1">
             <div class="crud-modal-head">
                 <div class="crud-modal-copy">
                     <h2 class="crud-modal-title" id="crud_modal_title">Biểu mẫu</h2>
@@ -1152,6 +1154,16 @@ if ($isSuperAdmin) {
         const modalDescription = document.getElementById('crud_modal_description');
         const modalBody = document.getElementById('crud_modal_body');
         let activeOnClose = null;
+        let previouslyFocusedElement = null;
+
+        const focusableSelector = [
+            'a[href]',
+            'button:not([disabled])',
+            'input:not([type="hidden"]):not([disabled])',
+            'select:not([disabled])',
+            'textarea:not([disabled])',
+            '[tabindex]:not([tabindex="-1"])',
+        ].join(',');
 
         if (!modalRoot || !modalDialog || !modalTitle || !modalDescription || !modalBody) {
             return;
@@ -1171,6 +1183,12 @@ if ($isSuperAdmin) {
             }
 
             activeOnClose = null;
+
+            if (previouslyFocusedElement instanceof HTMLElement && document.contains(previouslyFocusedElement)) {
+                previouslyFocusedElement.focus();
+            }
+
+            previouslyFocusedElement = null;
             document.dispatchEvent(new CustomEvent('app:crud-modal:closed'));
         }
 
@@ -1178,6 +1196,12 @@ if ($isSuperAdmin) {
             modalTitle.textContent = options.title || 'Biểu mẫu';
             modalDescription.textContent = options.description || '';
             modalDescription.hidden = !options.description;
+            modalDialog.toggleAttribute('aria-describedby', Boolean(options.description));
+
+            if (options.description) {
+                modalDialog.setAttribute('aria-describedby', modalDescription.id);
+            }
+
             modalDialog.dataset.size = options.size || 'lg';
             modalBody.innerHTML = '';
 
@@ -1190,13 +1214,17 @@ if ($isSuperAdmin) {
             modalBody.scrollTop = 0;
 
             activeOnClose = typeof options.onClose === 'function' ? options.onClose : null;
+            previouslyFocusedElement = document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null;
 
             modalRoot.hidden = false;
             modalRoot.setAttribute('aria-hidden', 'false');
             window.TeleSenderModalState?.lock();
 
             window.setTimeout(() => {
-                const focusTarget = modalBody.querySelector('[autofocus], input, textarea, select, button');
+                const focusTarget = modalBody.querySelector(`[autofocus], ${focusableSelector}`)
+                    || modalDialog.querySelector(focusableSelector);
 
                 if (focusTarget instanceof HTMLElement) {
                     focusTarget.focus();
@@ -1222,8 +1250,37 @@ if ($isSuperAdmin) {
         });
 
         document.addEventListener('keydown', (event) => {
-            if (!modalRoot.hidden && event.key === 'Escape') {
+            if (modalRoot.hidden) {
+                return;
+            }
+
+            if (event.key === 'Escape') {
                 closeModal();
+                return;
+            }
+
+            if (event.key !== 'Tab') {
+                return;
+            }
+
+            const focusableElements = [...modalDialog.querySelectorAll(focusableSelector)]
+                .filter((element) => element instanceof HTMLElement && element.offsetParent !== null);
+
+            if (focusableElements.length === 0) {
+                event.preventDefault();
+                modalDialog.focus();
+                return;
+            }
+
+            const firstElement = focusableElements[0];
+            const lastElement = focusableElements[focusableElements.length - 1];
+
+            if (event.shiftKey && document.activeElement === firstElement) {
+                event.preventDefault();
+                lastElement.focus();
+            } else if (!event.shiftKey && document.activeElement === lastElement) {
+                event.preventDefault();
+                firstElement.focus();
             }
         });
 
