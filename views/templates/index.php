@@ -126,18 +126,18 @@ foreach ($templates as $template) {
 </section>
 
 <template id="template_editor_template">
-    <div class="grid grid-2 template-workspace">
+    <div class="grid grid-2 template-workspace template-editor-workspace">
         <section class="card template-editor-card">
             <form class="form-grid" method="post" action="<?= e(url('/templates')) ?>" data-template-form>
                 <?= csrf_field() ?>
                 <div class="form-feedback" data-form-feedback hidden></div>
 
                 <div class="template-form-meta">
-                    <div class="field">
+                    <div class="field template-name-field">
                         <label for="template_modal_name">Tên mẫu tin nhắn</label>
-                        <input class="input" id="template_modal_name" type="text" name="name" value="" required data-template-name>
+                        <input class="input" id="template_modal_name" type="text" name="name" value="" placeholder="Ví dụ: Bảng giá dịch vụ" required data-template-name>
                     </div>
-                    <div class="field">
+                    <div class="field template-label-field">
                         <label for="template_modal_label_id">Nhãn</label>
                         <select class="select" id="template_modal_label_id" name="label_id" data-template-label>
                             <option value="">Không gắn nhãn</option>
@@ -153,45 +153,65 @@ foreach ($templates as $template) {
                                 <option value="<?= e($mode) ?>" <?= $mode === 'HTML' ? 'selected' : '' ?>><?= e($modeLabel) ?></option>
                             <?php endforeach; ?>
                         </select>
-                        <div class="small muted">Thanh định dạng và Premium Emoji chỉ dùng ở chế độ HTML.</div>
+                    </div>
+                    <div class="template-rich-hint">
+                        <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                        <span><strong>Telegram Rich Text</strong> hỗ trợ định dạng và bảng native. Tài khoản gửi bảng cần Telegram Premium.</span>
                     </div>
                 </div>
 
                 <div class="field template-editor-field">
-                    <label for="template_modal_body">Nội dung</label>
+                    <div class="template-editor-label-row">
+                        <label for="template_modal_body">Nội dung tin nhắn</label>
+                        <span class="template-editor-mode-badge"><i class="fa-brands fa-telegram" aria-hidden="true"></i> Rich Text</span>
+                    </div>
                     <div class="template-rich-editor" data-template-rich-editor>
                         <div class="template-editor-toolbar" role="toolbar" aria-label="Định dạng nội dung">
-                            <button class="template-editor-tool" type="button" data-editor-action="undo" aria-label="Hoàn tác" title="Hoàn tác"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>
-                            <button class="template-editor-tool" type="button" data-editor-action="redo" aria-label="Làm lại" title="Làm lại"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
-                            <span class="template-editor-toolbar-separator" aria-hidden="true"></span>
-                            <button class="template-editor-tool" type="button" data-editor-command="bold" aria-label="In đậm" title="In đậm"><strong>B</strong></button>
-                            <button class="template-editor-tool" type="button" data-editor-command="italic" aria-label="In nghiêng" title="In nghiêng"><em>I</em></button>
-                            <button class="template-editor-tool" type="button" data-editor-command="underline" aria-label="Gạch chân" title="Gạch chân"><u>U</u></button>
-                            <button class="template-editor-tool" type="button" data-editor-command="strikeThrough" aria-label="Gạch ngang" title="Gạch ngang"><s>S</s></button>
-                            <button class="template-editor-tool" type="button" data-editor-command="inlineCode" aria-label="Mã nội tuyến" title="Mã nội tuyến"><i class="fa-solid fa-code" aria-hidden="true"></i></button>
-                            <button class="template-editor-tool" type="button" data-editor-command="spoiler" aria-label="Nội dung ẩn" title="Nội dung ẩn (spoiler)"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i></button>
-                            <span class="template-editor-toolbar-separator" aria-hidden="true"></span>
-                            <button class="template-editor-tool template-editor-tool-wide" type="button" data-editor-block="blockquote" aria-label="Trích dẫn" title="Trích dẫn"><i class="fa-solid fa-quote-left" aria-hidden="true"></i><span>Trích dẫn</span></button>
-                            <button class="template-editor-tool" type="button" data-editor-block="pre" aria-label="Khối mã" title="Khối mã"><i class="fa-solid fa-file-code" aria-hidden="true"></i></button>
-                            <button class="template-editor-tool" type="button" data-editor-action="link" aria-label="Chèn liên kết" title="Chèn liên kết"><i class="fa-solid fa-link" aria-hidden="true"></i></button>
-                            <span class="template-editor-toolbar-separator" aria-hidden="true"></span>
-                            <button class="template-editor-tool" type="button" data-editor-action="unorderedList" aria-label="Danh sách dấu chấm" title="Danh sách dấu chấm"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
-                            <button class="template-editor-tool" type="button" data-editor-action="orderedList" aria-label="Danh sách đánh số" title="Danh sách đánh số"><i class="fa-solid fa-list-ol" aria-hidden="true"></i></button>
-                            <button class="template-editor-tool" type="button" data-editor-action="indent" aria-label="Tăng thụt lề" title="Tăng thụt lề"><i class="fa-solid fa-indent" aria-hidden="true"></i></button>
-                            <button class="template-editor-tool" type="button" data-editor-action="outdent" aria-label="Giảm thụt lề" title="Giảm thụt lề"><i class="fa-solid fa-outdent" aria-hidden="true"></i></button>
-                            <span class="template-editor-toolbar-separator" aria-hidden="true"></span>
-                            <button class="template-editor-tool template-editor-tool-wide" type="button" data-editor-command="removeFormat" aria-label="Xóa định dạng" title="Xóa định dạng"><i class="fa-solid fa-eraser" aria-hidden="true"></i><span>Xóa định dạng</span></button>
-                            <span class="template-editor-toolbar-separator" aria-hidden="true"></span>
-                            <button
-                                class="template-editor-tool template-editor-tool-wide template-editor-emoji-toggle"
-                                type="button"
-                                aria-label="Chọn Premium Emoji"
-                                aria-expanded="false"
-                                data-editor-emoji-toggle
-                            >
-                                <i class="fa-regular fa-face-smile" aria-hidden="true"></i>
-                                <span>Premium Emoji</span>
-                            </button>
+                            <div class="template-editor-tool-group" role="group" aria-label="Lịch sử">
+                                <button class="template-editor-tool" type="button" data-editor-action="undo" aria-label="Hoàn tác" title="Hoàn tác"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>
+                                <button class="template-editor-tool" type="button" data-editor-action="redo" aria-label="Làm lại" title="Làm lại"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+                            </div>
+                            <div class="template-editor-tool-group" role="group" aria-label="Định dạng chữ">
+                                <button class="template-editor-tool" type="button" data-editor-command="bold" aria-label="In đậm" title="In đậm"><strong>B</strong></button>
+                                <button class="template-editor-tool" type="button" data-editor-command="italic" aria-label="In nghiêng" title="In nghiêng"><em>I</em></button>
+                                <button class="template-editor-tool" type="button" data-editor-command="underline" aria-label="Gạch chân" title="Gạch chân"><u>U</u></button>
+                                <button class="template-editor-tool" type="button" data-editor-command="strikeThrough" aria-label="Gạch ngang" title="Gạch ngang"><s>S</s></button>
+                                <button class="template-editor-tool" type="button" data-editor-command="inlineCode" aria-label="Mã nội tuyến" title="Mã nội tuyến"><i class="fa-solid fa-code" aria-hidden="true"></i></button>
+                                <button class="template-editor-tool" type="button" data-editor-command="spoiler" aria-label="Nội dung ẩn" title="Nội dung ẩn (spoiler)"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i></button>
+                            </div>
+                            <div class="template-editor-tool-group" role="group" aria-label="Khối nội dung">
+                                <button class="template-editor-tool" type="button" data-editor-block="blockquote" aria-label="Trích dẫn" title="Trích dẫn"><i class="fa-solid fa-quote-left" aria-hidden="true"></i></button>
+                                <button class="template-editor-tool" type="button" data-editor-block="pre" aria-label="Khối mã" title="Khối mã"><i class="fa-solid fa-file-code" aria-hidden="true"></i></button>
+                                <button class="template-editor-tool" type="button" data-editor-action="link" aria-label="Chèn liên kết" title="Chèn liên kết"><i class="fa-solid fa-link" aria-hidden="true"></i></button>
+                            </div>
+                            <div class="template-editor-tool-group" role="group" aria-label="Danh sách">
+                                <button class="template-editor-tool" type="button" data-editor-action="unorderedList" aria-label="Danh sách dấu chấm" title="Danh sách dấu chấm"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+                                <button class="template-editor-tool" type="button" data-editor-action="orderedList" aria-label="Danh sách đánh số" title="Danh sách đánh số"><i class="fa-solid fa-list-ol" aria-hidden="true"></i></button>
+                                <button class="template-editor-tool" type="button" data-editor-action="indent" aria-label="Tăng thụt lề" title="Tăng thụt lề"><i class="fa-solid fa-indent" aria-hidden="true"></i></button>
+                                <button class="template-editor-tool" type="button" data-editor-action="outdent" aria-label="Giảm thụt lề" title="Giảm thụt lề"><i class="fa-solid fa-outdent" aria-hidden="true"></i></button>
+                            </div>
+                            <div class="template-editor-tool-group template-editor-table-tools" role="group" aria-label="Bảng">
+                                <button class="template-editor-tool template-editor-tool-wide" type="button" data-editor-action="insertTable" aria-label="Chèn bảng" title="Chèn bảng 3 × 3"><i class="fa-solid fa-table" aria-hidden="true"></i><span>Bảng</span></button>
+                                <button class="template-editor-tool template-editor-tool-glyph" type="button" data-editor-action="addRowAfter" data-editor-table-only aria-label="Thêm hàng" title="Thêm hàng bên dưới">H+</button>
+                                <button class="template-editor-tool template-editor-tool-glyph" type="button" data-editor-action="deleteRow" data-editor-table-only aria-label="Xóa hàng" title="Xóa hàng hiện tại">H−</button>
+                                <button class="template-editor-tool template-editor-tool-glyph" type="button" data-editor-action="addColumnAfter" data-editor-table-only aria-label="Thêm cột" title="Thêm cột bên phải">C+</button>
+                                <button class="template-editor-tool template-editor-tool-glyph" type="button" data-editor-action="deleteColumn" data-editor-table-only aria-label="Xóa cột" title="Xóa cột hiện tại">C−</button>
+                                <button class="template-editor-tool" type="button" data-editor-action="toggleHeaderRow" data-editor-table-only aria-label="Đổi hàng tiêu đề" title="Đổi hàng tiêu đề"><i class="fa-solid fa-heading" aria-hidden="true"></i></button>
+                                <button class="template-editor-tool template-editor-tool-danger" type="button" data-editor-action="deleteTable" data-editor-table-only aria-label="Xóa bảng" title="Xóa bảng"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
+                            </div>
+                            <div class="template-editor-tool-group" role="group" aria-label="Công cụ khác">
+                                <button class="template-editor-tool" type="button" data-editor-command="removeFormat" aria-label="Xóa định dạng" title="Xóa định dạng"><i class="fa-solid fa-eraser" aria-hidden="true"></i></button>
+                                <button
+                                    class="template-editor-tool template-editor-tool-wide template-editor-emoji-toggle"
+                                    type="button"
+                                    aria-label="Chọn Premium Emoji"
+                                    aria-expanded="false"
+                                    data-editor-emoji-toggle
+                                >
+                                    <i class="fa-regular fa-face-smile" aria-hidden="true"></i>
+                                    <span>Emoji</span>
+                                </button>
+                            </div>
                         </div>
                         <div
                             class="template-editor-surface"
@@ -233,13 +253,17 @@ foreach ($templates as $template) {
                         <div class="chip-row" data-template-used-tokens></div>
                     </div>
                 </div>
-                <label class="checkbox-row">
+                <label class="checkbox-row template-active-row">
                     <input type="checkbox" name="is_active" value="1" checked data-template-active>
-                    <span>Cho phép sử dụng mẫu tin nhắn này</span>
+                    <span class="template-active-switch" aria-hidden="true"></span>
+                    <span class="template-active-copy">
+                        <strong>Kích hoạt mẫu tin nhắn</strong>
+                        <small>Mẫu có thể được chọn khi gửi nhanh hoặc lên lịch.</small>
+                    </span>
                 </label>
                 <div class="actions">
-                    <button class="button primary" type="submit" data-template-submit data-loading-text="Đang lưu...">Lưu mẫu</button>
                     <button class="button secondary" type="button" data-crud-modal-close>Hủy</button>
+                    <button class="button primary" type="submit" data-template-submit data-loading-text="Đang lưu..."><i class="fa-regular fa-floppy-disk" aria-hidden="true"></i> Lưu mẫu</button>
                 </div>
             </form>
         </section>
@@ -425,7 +449,11 @@ document.addEventListener('DOMContentLoaded', () => {
         ));
         const source = document.createElement('template');
         const output = document.createElement('div');
-        const allowedTags = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'INS', 'S', 'STRIKE', 'DEL', 'CODE', 'PRE', 'BLOCKQUOTE', 'TG-SPOILER', 'A', 'BR']);
+        const allowedTags = new Set([
+            'B', 'STRONG', 'I', 'EM', 'U', 'INS', 'S', 'STRIKE', 'DEL', 'CODE', 'PRE',
+            'BLOCKQUOTE', 'TG-SPOILER', 'A', 'BR', 'TABLE', 'TBODY', 'THEAD', 'TFOOT',
+            'TR', 'TH', 'TD',
+        ]);
         source.innerHTML = tokenized;
 
         function cleanNode(node) {
@@ -470,6 +498,17 @@ document.addEventListener('DOMContentLoaded', () => {
                     clean.setAttribute('target', '_blank');
                     clean.setAttribute('rel', 'noreferrer');
                 }
+            }
+
+            if (node.tagName === 'TABLE') {
+                clean.setAttribute('data-rich-table', 'true');
+            }
+
+            if (['TH', 'TD'].includes(node.tagName)) {
+                ['colspan', 'rowspan'].forEach((attribute) => {
+                    const size = Number.parseInt(node.getAttribute(attribute) || '', 10);
+                    if (Number.isInteger(size) && size > 1) clean.setAttribute(attribute, String(size));
+                });
             }
 
             node.childNodes.forEach((child) => clean.appendChild(cleanNode(child)));
@@ -768,6 +807,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     parseModeInput.value || 'HTML'
                 );
                 const issues = Array.isArray(payload.issues) ? payload.issues : [];
+                if (payload.requires_rich_message) {
+                    issues.push('Bảng sẽ được gửi bằng Telegram Rich Text native; account gửi cần Telegram Premium.');
+                }
                 previewIssuesItem.hidden = issues.length === 0;
                 previewIssuesWrap.innerHTML = issues.length > 0
                     ? issues.map((issue) => `<div class="badge warning">${escapeHtml(issue)}</div>`).join('')

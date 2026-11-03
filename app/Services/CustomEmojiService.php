@@ -70,12 +70,18 @@ class CustomEmojiService
             $used[$slug] = $emojiMap[$slug];
         }
 
-        $requiresHtml = $tokenSlugs !== [];
+        $hasCustomEmoji = $tokenSlugs !== [];
+        $requiresRichMessage = preg_match('/<\s*table(?:\s|>)/i', $body) === 1;
+        $requiresHtml = $hasCustomEmoji || $requiresRichMessage;
         $parseMode = strtoupper(trim($parseMode));
         $issues = [];
 
-        if ($requiresHtml && $parseMode !== 'HTML') {
+        if ($hasCustomEmoji && $parseMode !== 'HTML') {
             $issues[] = 'Template có custom emoji thì parse mode phải là HTML.';
+        }
+
+        if ($requiresRichMessage && $parseMode !== 'HTML') {
+            $issues[] = 'Template có bảng Telegram Rich Text thì parse mode phải là HTML.';
         }
 
         if ($missing !== []) {
@@ -90,6 +96,7 @@ class CustomEmojiService
             'used_emojis' => array_values($used),
             'missing_tokens' => array_values(array_unique($missing)),
             'requires_html' => $requiresHtml,
+            'requires_rich_message' => $requiresRichMessage,
             'issues' => $issues,
             'compiled_html' => $this->compileBodyWithMap($body, $emojiMap, false),
             'fallback_preview' => $this->replaceTokensWithFallbackMap($body, $emojiMap),

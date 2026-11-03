@@ -9,7 +9,7 @@
     "ext-pdo_mysql": "*",
     "ext-mbstring": "*",
     "ext-json": "*",
-    "danog/madelineproto": "^8.3"
+    "danog/madelineproto": "^8.18"
   },
   "autoload": {
     "psr-4": {

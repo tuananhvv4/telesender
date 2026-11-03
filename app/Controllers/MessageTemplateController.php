@@ -203,6 +203,7 @@ class MessageTemplateController extends Controller
             'fallback_preview' => $analysis['fallback_preview'],
             'used_emojis' => $analysis['used_emojis'],
             'requires_html' => $analysis['requires_html'],
+            'requires_rich_message' => $analysis['requires_rich_message'],
         ]);
     }
 

@@ -1,6 +1,7 @@
 import { Editor, Mark, Node as TiptapNode, mergeAttributes } from '@tiptap/core';
 import Placeholder from '@tiptap/extension-placeholder';
 import StarterKit from '@tiptap/starter-kit';
+import { TableKit } from '@tiptap/extension-table';
 
 const escapeHtml = (value) => String(value ?? '')
   .replaceAll('&', '&amp;')
@@ -47,6 +48,7 @@ function normalizePastedHtml(value) {
   const allowedTags = new Set([
     'A', 'B', 'BLOCKQUOTE', 'BR', 'CODE', 'DEL', 'EM', 'I', 'PRE', 'S', 'STRIKE',
     'STRONG', 'TG-SPOILER', 'U', 'INS', 'UL', 'OL', 'LI', 'P', 'DIV',
+    'TABLE', 'TBODY', 'THEAD', 'TFOOT', 'TR', 'TH', 'TD',
   ]);
 
   const cleanNode = (node) => {
@@ -85,6 +87,13 @@ function normalizePastedHtml(value) {
       if (validLink(href)) clean.setAttribute('href', href);
     }
 
+    if (['TH', 'TD'].includes(node.tagName)) {
+      ['colspan', 'rowspan'].forEach((attribute) => {
+        const value = Number.parseInt(node.getAttribute(attribute) || '', 10);
+        if (Number.isInteger(value) && value > 1) clean.setAttribute(attribute, String(value));
+      });
+    }
+
     node.childNodes.forEach((child) => clean.appendChild(cleanNode(child)));
     return clean;
   };
@@ -97,7 +106,7 @@ function normalizePastedHtml(value) {
 function pastedHtmlAsPlainText(value) {
   const source = document.createElement('template');
   source.innerHTML = normalizePastedHtml(value);
-  const blockTags = new Set(['BLOCKQUOTE', 'DIV', 'LI', 'OL', 'P', 'PRE', 'UL']);
+  const blockTags = new Set(['BLOCKQUOTE', 'DIV', 'LI', 'OL', 'P', 'PRE', 'UL', 'TABLE', 'TR']);
 
   const readNode = (node) => {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
@@ -258,6 +267,29 @@ function serializeListItem(item, marker, depth, plainText = false) {
   return `${prefix}${parts.join(plainText ? '\n' : '<br>')}`;
 }
 
+function serializeTableCell(cell, plainText = false) {
+  const content = (cell.content || []).map((child) => serializeBlock(child, 0, plainText)).join(plainText ? '\n' : '<br>');
+
+  if (plainText) return content;
+
+  const tag = cell.type === 'tableHeader' ? 'th' : 'td';
+  const attributes = [];
+  const colspan = Number(cell.attrs?.colspan || 1);
+  const rowspan = Number(cell.attrs?.rowspan || 1);
+  if (colspan > 1) attributes.push(` colspan="${colspan}"`);
+  if (rowspan > 1) attributes.push(` rowspan="${rowspan}"`);
+  return `<${tag}${attributes.join('')}>${content}</${tag}>`;
+}
+
+function serializeTable(node, plainText = false) {
+  const rows = (node.content || []).map((row) => {
+    const cells = (row.content || []).map((cell) => serializeTableCell(cell, plainText));
+    return plainText ? cells.join(' | ') : `<tr>${cells.join('')}</tr>`;
+  });
+
+  return plainText ? rows.join('\n') : `<table bordered compact>${rows.join('')}</table>`;
+}
+
 function serializeBlock(node, depth = 0, plainText = false) {
   if (node.type === 'paragraph') return (node.content || []).map((child) => serializeInline(child, plainText)).join('');
   if (node.type === 'blockquote') {
@@ -267,6 +299,7 @@ function serializeBlock(node, depth = 0, plainText = false) {
   if (node.type === 'codeBlock') return plainText ? textContent(node) : `<pre>${escapeHtml(textContent(node))}</pre>`;
   if (node.type === 'bulletList') return (node.content || []).map((item) => serializeListItem(item, '• ', depth, plainText)).join(plainText ? '\n' : '<br>');
   if (node.type === 'orderedList') return (node.content || []).map((item, index) => serializeListItem(item, `${index + 1}. `, depth, plainText)).join(plainText ? '\n' : '<br>');
+  if (node.type === 'table') return serializeTable(node, plainText);
   return (node.content || []).map((child) => serializeBlock(child, depth, plainText)).join(plainText ? '\n' : '<br>');
 }
 
@@ -279,7 +312,7 @@ function serializeDocument(documentNode, parseMode) {
 function documentHasRichContent(node) {
   if (!node) return false;
   if (node.type === 'premiumEmoji') return true;
-  if (['blockquote', 'codeBlock', 'bulletList', 'orderedList'].includes(node.type)) return true;
+  if (['blockquote', 'codeBlock', 'bulletList', 'orderedList', 'table'].includes(node.type)) return true;
   if ((node.marks || []).length > 0) return true;
   return (node.content || []).some(documentHasRichContent);
 }
@@ -315,6 +348,12 @@ function create(options) {
         link: { openOnClick: false, autolink: false, protocols: ['tg'] },
       }),
       Placeholder.configure({ placeholder: options.element.dataset.placeholder || 'Nhập nội dung tin nhắn...' }),
+      TableKit.configure({
+        table: {
+          resizable: false,
+          allowTableNodeSelection: true,
+        },
+      }),
       Spoiler,
       PremiumEmoji,
     ],
@@ -373,6 +412,9 @@ function commandState(editor, command) {
     bold: 'bold', italic: 'italic', underline: 'underline', strikeThrough: 'strike',
     inlineCode: 'code', spoiler: 'telegramSpoiler', blockquote: 'blockquote', pre: 'codeBlock',
     unorderedList: 'bulletList', orderedList: 'orderedList', link: 'link',
+    addRowBefore: 'table', addRowAfter: 'table', deleteRow: 'table',
+    addColumnBefore: 'table', addColumnAfter: 'table', deleteColumn: 'table',
+    toggleHeaderRow: 'table', deleteTable: 'table',
   };
   const target = map[command];
   if (!target) return false;
@@ -397,7 +439,20 @@ function commandState(editor, command) {
 }
 
 function syncToolbar(editor, root) {
+  const richTextEnabled = String(editor.options.element?.dataset?.editorMode || 'HTML').toUpperCase() === 'HTML';
+  const tableActive = editor.isActive('table');
+  root.querySelector('[data-template-rich-editor]')?.classList.toggle('table-context', richTextEnabled && tableActive);
+
   root.querySelectorAll('[data-editor-command],[data-editor-block],[data-editor-action]').forEach((button) => {
+    if (button.hasAttribute('data-editor-table-only')) {
+      const enabled = richTextEnabled && tableActive;
+      button.disabled = !enabled;
+      button.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+      button.classList.remove('active', 'mixed');
+      button.setAttribute('aria-pressed', 'false');
+      return;
+    }
+
     if (button.disabled) {
       button.classList.remove('active', 'mixed');
       button.setAttribute('aria-pressed', 'false');
@@ -431,6 +486,15 @@ function bindToolbar(editor, root, forceHtml) {
       else if (command === 'pre') chain.toggleCodeBlock().run();
       else if (command === 'unorderedList') chain.toggleBulletList().run();
       else if (command === 'orderedList') chain.toggleOrderedList().run();
+      else if (command === 'insertTable') chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+      else if (command === 'addRowBefore') chain.addRowBefore().run();
+      else if (command === 'addRowAfter') chain.addRowAfter().run();
+      else if (command === 'deleteRow') chain.deleteRow().run();
+      else if (command === 'addColumnBefore') chain.addColumnBefore().run();
+      else if (command === 'addColumnAfter') chain.addColumnAfter().run();
+      else if (command === 'deleteColumn') chain.deleteColumn().run();
+      else if (command === 'toggleHeaderRow') chain.toggleHeaderRow().run();
+      else if (command === 'deleteTable') chain.deleteTable().run();
       else if (command === 'indent') chain.sinkListItem('listItem').run();
       else if (command === 'outdent') chain.liftListItem('listItem').run();
       else if (command === 'removeFormat') chain.unsetAllMarks().clearNodes().run();

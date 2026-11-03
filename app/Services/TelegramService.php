@@ -6,6 +6,7 @@ namespace App\Services;
 
 use danog\MadelineProto\API as MadelineProtoApi;
 use danog\MadelineProto\ParseMode;
+use danog\MadelineProto\RichParseMode;
 use danog\MadelineProto\RPCError\RateLimitError;
 use RuntimeException;
 use danog\MadelineProto\Settings\AppInfo;
@@ -66,6 +67,27 @@ class TelegramService
         $api->start();
 
         $replyToTopicId = $topicId !== null && $topicId > 1 ? $topicId : null;
+
+        if ($this->requiresRichMessage($message, $parseMode)) {
+            $self = (array) $api->getSelf();
+            if (!(bool) ($self['bot'] ?? false) && !(bool) ($self['premium'] ?? false)) {
+                throw new RuntimeException('Template có bảng Rich Text nhưng Telegram account gửi chưa có Premium.');
+            }
+
+            $result = $api->sendRichMessage(
+                peer: $peer,
+                message: $message,
+                parseMode: RichParseMode::HTML,
+                replyToMsgId: $replyToTopicId,
+                topMsgId: $replyToTopicId
+            );
+
+            return [
+                'message_id' => $result->id,
+                'chat_id' => $result->chatId,
+                'rich_message' => true,
+            ];
+        }
 
         $result = $api->messages->sendMessage(
             peer: $peer,
@@ -666,6 +688,12 @@ class TelegramService
             'MARKDOWN' => ParseMode::MARKDOWN,
             default => ParseMode::TEXT,
         };
+    }
+
+    private function requiresRichMessage(string $message, string $parseMode): bool
+    {
+        return strtoupper(trim($parseMode)) === 'HTML'
+            && preg_match('/<\s*table(?:\s|>)/i', $message) === 1;
     }
 
     private function normalizeUsername(mixed $value): ?string
