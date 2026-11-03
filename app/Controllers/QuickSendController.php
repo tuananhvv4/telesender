@@ -89,7 +89,7 @@ class QuickSendController extends Controller
         $userId = (int) auth()->id();
         $accountId = (int) $request->input('telegram_account_id');
         $account = $this->accounts->findForUser($accountId, $userId);
-        if ($account === null || !(bool) ($account['is_active'] ?? false) || (string) ($account['session_status'] ?? '') !== 'active') {
+        if ($account === null || (int) ($account['is_deleted'] ?? 0) === 1 || !(bool) ($account['is_active'] ?? false) || (string) ($account['session_status'] ?? '') !== 'active') {
             $this->jsonError('Hãy chọn một Telegram account đang hoạt động.');
         }
 

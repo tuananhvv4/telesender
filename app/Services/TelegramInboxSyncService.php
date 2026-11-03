@@ -61,7 +61,7 @@ class TelegramInboxSyncService
 
             try {
                 $account = $this->loadAccount((int) $job['telegram_account_id']);
-                if ($account === null || (string) ($account['session_status'] ?? '') !== 'active') {
+                if ($account === null || (int) ($account['is_deleted'] ?? 0) === 1 || (string) ($account['session_status'] ?? '') !== 'active') {
                     $this->failJob($job, 'session_inactive', 'Telegram session không còn active.');
                     $result['errors'][] = ['job_id' => (int) $job['id'], 'code' => 'session_inactive'];
                     continue;
@@ -169,6 +169,7 @@ class TelegramInboxSyncService
              LEFT JOIN telegram_inbox_sync_jobs job ON job.job_key = CONCAT(\'dialogs:\', ta.id)
              WHERE u.role = \'admin\'
                AND ta.session_status = \'active\'
+               AND ta.is_deleted = 0
              ORDER BY ta.id ASC
              LIMIT 200'
         );
@@ -606,7 +607,7 @@ class TelegramInboxSyncService
         return $this->db->fetch(
             'SELECT ta.* FROM telegram_accounts ta
              INNER JOIN users u ON u.id = ta.user_id
-             WHERE ta.id = :id AND u.role = \'admin\' LIMIT 1',
+             WHERE ta.id = :id AND u.role = \'admin\' AND ta.is_deleted = 0 LIMIT 1',
             ['id' => $accountId]
         );
     }

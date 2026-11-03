@@ -52,6 +52,7 @@ class SchedulerService
                AND u.status = \'active\'
                AND (u.role = \'super_admin\' OR u.subscription_expires_at IS NULL OR u.subscription_expires_at >= UTC_TIMESTAMP())
                AND ta.is_active = 1
+               AND ta.is_deleted = 0
                AND EXISTS (
                    SELECT 1
                    FROM schedule_job_groups sjg
@@ -118,6 +119,7 @@ class SchedulerService
              INNER JOIN message_templates mt ON mt.id = sj.message_template_id
              WHERE sj.id = :id
                AND sj.user_id = :user_id
+               AND ta.is_deleted = 0
              LIMIT 1',
             [
                 'id' => $scheduleId,

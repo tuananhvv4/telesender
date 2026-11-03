@@ -10,9 +10,117 @@ use danog\MadelineProto\RichParseMode;
 use danog\MadelineProto\RPCError\RateLimitError;
 use RuntimeException;
 use danog\MadelineProto\Settings\AppInfo;
+use danog\MadelineProto\API;
+use danog\MadelineProto\Tools;
+use Amp\CancelledException;
 
 class TelegramService
 {
+    public function startQrLogin(array $account): array
+    {
+        $api = $this->client($account);
+        $authorization = $api->getAuthorization();
+
+        if ($authorization === API::LOGGED_IN) {
+            return $this->activeLoginResult($api);
+        }
+        if ($authorization === API::WAITING_PASSWORD) {
+            return [
+                'status' => 'password_required',
+                'hint' => $api->getHint(),
+                'message' => 'Tài khoản yêu cầu mật khẩu 2FA.',
+            ];
+        }
+
+        $qr = $api->qrLogin();
+        if ($qr === null) {
+            return [
+                'status' => 'qr_pending',
+                'expires_at' => null,
+                'qr_image' => null,
+                'message' => 'Đang tạo mã QR, vui lòng chờ một chút.',
+            ];
+        }
+
+        return [
+            'status' => 'qr_pending',
+            'expires_at' => gmdate('c', $qr->expiry),
+            'qr_image' => 'data:image/svg+xml;base64,' . base64_encode($qr->getQRSvg(320, 2)),
+            'message' => 'Mã QR đã sẵn sàng để quét.',
+        ];
+    }
+
+    public function pollQrLogin(array $account): array
+    {
+        $api = $this->client($account);
+        $authorization = $api->getAuthorization();
+
+        if ($authorization === API::LOGGED_IN) {
+            return $this->activeLoginResult($api);
+        }
+        if ($authorization === API::WAITING_PASSWORD) {
+            return [
+                'status' => 'password_required',
+                'hint' => $api->getHint(),
+                'message' => 'Tài khoản yêu cầu mật khẩu 2FA.',
+            ];
+        }
+
+        $qr = $api->qrLogin();
+        if ($qr !== null) {
+            try {
+                $qr = $qr->waitForLoginOrQrCodeExpiration(
+                    Tools::getTimeoutCancellation(4.0, 'QR poll timeout')
+                );
+            } catch (CancelledException) {
+                $qr = $api->qrLogin();
+            }
+        }
+
+        $authorization = $api->getAuthorization();
+        if ($authorization === API::LOGGED_IN) {
+            return $this->activeLoginResult($api);
+        }
+        if ($authorization === API::WAITING_PASSWORD) {
+            return [
+                'status' => 'password_required',
+                'hint' => $api->getHint(),
+                'message' => 'Tài khoản yêu cầu mật khẩu 2FA.',
+            ];
+        }
+
+        if ($qr === null) {
+            return [
+                'status' => 'qr_pending',
+                'expires_at' => null,
+                'qr_image' => null,
+                'message' => 'Đang chờ Telegram xác nhận mã QR.',
+            ];
+        }
+
+        return [
+            'status' => 'qr_pending',
+            'expires_at' => gmdate('c', $qr->expiry),
+            'qr_image' => 'data:image/svg+xml;base64,' . base64_encode($qr->getQRSvg(320, 2)),
+            'message' => 'Đang chờ bạn quét mã QR.',
+        ];
+    }
+
+    public function completeQrPassword(array $account, string $password): array
+    {
+        $api = $this->client($account);
+        $api->complete2FALogin($password);
+        return $this->activeLoginResult($api, 'Xác thực 2FA thành công.');
+    }
+
+    private function activeLoginResult(object $api, string $message = 'Đăng nhập Telegram thành công.'): array
+    {
+        return [
+            'status' => 'active',
+            'message' => $message,
+            'profile' => (array) $api->getSelf(),
+        ];
+    }
     public function startLogin(array $account): array
     {
         $api = $this->client($account);

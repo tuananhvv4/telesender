@@ -41,6 +41,12 @@ $router->post('/presets/starter-kit', [PresetController::class, 'installStarterK
 
 $router->get('/accounts', [TelegramAccountController::class, 'index'], ['auth', 'subscription_active']);
 $router->post('/accounts', [TelegramAccountController::class, 'store'], ['auth', 'subscription_active']);
+$router->post('/accounts/qr/start', [TelegramAccountController::class, 'startQr'], ['auth', 'subscription_active']);
+$router->post('/accounts/qr/poll', [TelegramAccountController::class, 'pollQr'], ['auth', 'subscription_active']);
+$router->post('/accounts/qr/password', [TelegramAccountController::class, 'qrPassword'], ['auth', 'subscription_active']);
+$router->post('/accounts/qr/cancel', [TelegramAccountController::class, 'cancelQr'], ['auth', 'subscription_active']);
+$router->post('/accounts/update-name', [TelegramAccountController::class, 'updateName'], ['auth', 'subscription_active']);
+$router->post('/accounts/delete', [TelegramAccountController::class, 'delete'], ['auth', 'subscription_active']);
 $router->post('/accounts/toggle-active', [TelegramAccountController::class, 'toggleActive'], ['auth', 'subscription_active']);
 $router->post('/accounts/send-code', [TelegramAccountController::class, 'sendCode'], ['auth', 'subscription_active']);
 $router->post('/accounts/verify-code', [TelegramAccountController::class, 'verifyCode'], ['auth', 'subscription_active']);

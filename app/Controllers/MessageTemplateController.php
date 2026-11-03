@@ -132,7 +132,7 @@ class MessageTemplateController extends Controller
         $account = (new TelegramAccount())->findForUser((int) $request->input('source_account_id'), $userId);
         $name = trim((string) $request->input('name'));
 
-        if ($account === null || (string) ($account['session_status'] ?? '') !== 'active') {
+        if ($account === null || (int) ($account['is_deleted'] ?? 0) === 1 || (string) ($account['session_status'] ?? '') !== 'active') {
             $this->redirectWith('/templates', error: 'Hãy chọn Telegram account đã đăng nhập.');
         }
         if ($name === '') {

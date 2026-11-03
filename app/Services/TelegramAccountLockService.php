@@ -55,6 +55,7 @@ class TelegramAccountLockService
                 'UPDATE telegram_accounts
                  SET dispatch_locked_until = :locked_until
                  WHERE id = :id
+                   AND is_deleted = 0
                    AND dispatch_locked_until = :previous_locked_until
                    AND dispatch_locked_until >= UTC_TIMESTAMP()',
                 [
@@ -71,6 +72,7 @@ class TelegramAccountLockService
             $current = $this->db->fetch(
                 'SELECT id FROM telegram_accounts
                  WHERE id = :id
+                   AND is_deleted = 0
                    AND dispatch_locked_until = :locked_until
                    AND dispatch_locked_until >= UTC_TIMESTAMP()
                  LIMIT 1',
@@ -88,6 +90,7 @@ class TelegramAccountLockService
             'UPDATE telegram_accounts
              SET dispatch_locked_until = :locked_until
              WHERE id = :id
+               AND is_deleted = 0
                AND operation_lock_token = :lock_token
                AND dispatch_locked_until >= UTC_TIMESTAMP()',
             [
@@ -104,6 +107,7 @@ class TelegramAccountLockService
         return $this->db->fetch(
             'SELECT id FROM telegram_accounts
              WHERE id = :id
+               AND is_deleted = 0
                AND operation_lock_token = :lock_token
                AND dispatch_locked_until >= UTC_TIMESTAMP()
              LIMIT 1',
@@ -150,6 +154,7 @@ class TelegramAccountLockService
                 'UPDATE telegram_accounts
                  SET dispatch_locked_until = :locked_until
                  WHERE id = :id
+                   AND is_deleted = 0
                    AND (dispatch_locked_until IS NULL OR dispatch_locked_until < UTC_TIMESTAMP())',
                 ['locked_until' => $until, 'id' => $accountId]
             );
@@ -167,6 +172,7 @@ class TelegramAccountLockService
                  operation_lock_type = :lock_type,
                  operation_lock_token = :lock_token
              WHERE id = :id
+               AND is_deleted = 0
                AND (dispatch_locked_until IS NULL OR dispatch_locked_until < UTC_TIMESTAMP())',
             [
                 'locked_until' => $until,
@@ -192,6 +198,7 @@ class TelegramAccountLockService
                AND u.status = \'active\'
                AND (u.role = \'super_admin\' OR u.subscription_expires_at IS NULL OR u.subscription_expires_at >= UTC_TIMESTAMP())
                AND ta.is_active = 1
+               AND ta.is_deleted = 0
                AND sj.next_run_at IS NOT NULL
                AND sj.next_run_at <= :threshold
              LIMIT 1',

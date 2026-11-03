@@ -31,6 +31,18 @@ class ScheduleJob extends Model
         'updated_at',
     ];
 
+    public function findForUser(int $id, int $userId): ?array
+    {
+        return $this->db()->fetch(
+            'SELECT sj.*
+             FROM schedule_jobs sj
+             INNER JOIN telegram_accounts ta ON ta.id = sj.telegram_account_id
+             WHERE sj.id = :id AND sj.user_id = :user_id AND ta.is_deleted = 0
+             LIMIT 1',
+            ['id' => $id, 'user_id' => $userId]
+        );
+    }
+
     public function listForUser(int $userId, array $filters = []): array
     {
         $bindings = ['user_id' => $userId];
@@ -167,7 +179,7 @@ class ScheduleJob extends Model
 
     private function filterSql(array &$bindings, array $filters): string
     {
-        $whereSql = 'WHERE sj.user_id = :user_id';
+        $whereSql = 'WHERE sj.user_id = :user_id AND ta.is_deleted = 0';
         $searchQuery = trim((string) ($filters['query'] ?? ''));
         $accountId = (int) ($filters['telegram_account_id'] ?? 0);
         $templateId = (int) ($filters['message_template_id'] ?? 0);

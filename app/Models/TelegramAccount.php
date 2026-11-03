@@ -13,9 +13,12 @@ class TelegramAccount extends Model
         'user_id',
         'name',
         'phone_number',
+        'login_method',
+        'qr_expires_at',
         'session_name',
         'session_status',
         'is_active',
+        'is_deleted',
         'tg_user_id',
         'tg_username',
         'last_connected_at',
@@ -37,6 +40,80 @@ class TelegramAccount extends Model
         'updated_at',
     ];
 
+    public function find(int $id): ?array
+    {
+        return $this->db()->fetch(
+            'SELECT * FROM telegram_accounts WHERE id = :id AND is_deleted = 0 LIMIT 1',
+            ['id' => $id]
+        );
+    }
+
+    public function findForUser(int $id, int $userId): ?array
+    {
+        return $this->db()->fetch(
+            'SELECT *
+             FROM telegram_accounts
+             WHERE id = :id AND user_id = :user_id AND is_deleted = 0
+             LIMIT 1',
+            ['id' => $id, 'user_id' => $userId]
+        );
+    }
+
+    public function findByPhoneForUserIncludingDeleted(int $userId, string $phoneNumber, bool $forUpdate = false): ?array
+    {
+        return $this->db()->fetch(
+            'SELECT *
+             FROM telegram_accounts
+             WHERE user_id = :user_id AND phone_number = :phone_number
+             ORDER BY is_deleted ASC, id DESC
+             LIMIT 1' . ($forUpdate ? ' FOR UPDATE' : ''),
+            ['user_id' => $userId, 'phone_number' => $phoneNumber]
+        );
+    }
+
+    public function findByTelegramUserIdForUser(int $userId, int|string $telegramUserId, bool $forUpdate = false): ?array
+    {
+        return $this->db()->fetch(
+            'SELECT *
+             FROM telegram_accounts
+             WHERE user_id = :user_id AND tg_user_id = :tg_user_id
+             ORDER BY is_deleted ASC, id DESC
+             LIMIT 1' . ($forUpdate ? ' FOR UPDATE' : ''),
+            ['user_id' => $userId, 'tg_user_id' => (string) $telegramUserId]
+        );
+    }
+
+    public function visibleCountForUser(int $userId): int
+    {
+        return $this->count(
+            'user_id = :user_id AND is_deleted = 0',
+            ['user_id' => $userId]
+        );
+    }
+
+    public function cleanupAbandonedQrLogins(int $userId): void
+    {
+        $this->db()->update('telegram_accounts', [
+            'is_deleted' => 1,
+            'session_status' => 'expired',
+            'qr_expires_at' => null,
+            'updated_at' => gmdate('Y-m-d H:i:s'),
+        ], 'user_id = :user_id AND login_method = :login_method AND session_status IN (\'qr_pending\', \'password_required\') AND is_deleted = 0', [
+            'user_id' => $userId,
+            'login_method' => 'qr',
+        ]);
+
+        $this->db()->update('telegram_accounts', [
+            'session_status' => 'expired',
+            'qr_expires_at' => null,
+            'updated_at' => gmdate('Y-m-d H:i:s'),
+        ], 'user_id = :user_id AND login_method = :login_method AND session_status IN (\'qr_pending\', \'password_required\') AND is_deleted = 1 AND updated_at < :expired_before', [
+            'user_id' => $userId,
+            'login_method' => 'qr',
+            'expired_before' => gmdate('Y-m-d H:i:s', time() - 1800),
+        ]);
+    }
+
     public function listForUser(int $userId): array
     {
         return $this->db()->fetchAll(
@@ -45,6 +122,7 @@ class TelegramAccount extends Model
                 (SELECT COUNT(*) FROM schedule_jobs WHERE telegram_account_id = telegram_accounts.id) AS schedules_count
              FROM telegram_accounts
              WHERE user_id = :user_id
+               AND is_deleted = 0
              ORDER BY id DESC',
             ['user_id' => $userId]
         );
@@ -55,12 +133,14 @@ class TelegramAccount extends Model
         return $this->paginateQuery(
             'SELECT COUNT(*) AS aggregate
              FROM telegram_accounts
-             WHERE user_id = :user_id',
+             WHERE user_id = :user_id
+               AND is_deleted = 0',
             'SELECT *,
                 (SELECT COUNT(*) FROM telegram_groups WHERE telegram_account_id = telegram_accounts.id) AS groups_count,
                 (SELECT COUNT(*) FROM schedule_jobs WHERE telegram_account_id = telegram_accounts.id) AS schedules_count
              FROM telegram_accounts
              WHERE user_id = :user_id
+               AND is_deleted = 0
              ORDER BY id DESC',
             ['user_id' => $userId],
             $page,
@@ -75,6 +155,7 @@ class TelegramAccount extends Model
              FROM telegram_accounts
              WHERE user_id = :user_id
                AND session_status = :session_status
+               AND is_deleted = 0
              ORDER BY is_active DESC, last_connected_at DESC, id DESC
              LIMIT 1',
             [
@@ -87,11 +168,11 @@ class TelegramAccount extends Model
     public function paginateForSafetyAdmin(int $page = 1, int $perPage = 20, string $query = ''): array
     {
         $bindings = [];
-        $searchSql = '';
+        $searchSql = ' WHERE ta.is_deleted = 0';
         $query = trim($query);
         if ($query !== '') {
             $bindings['search'] = '%' . $query . '%';
-            $searchSql = ' WHERE ta.name LIKE :search OR u.name LIKE :search OR u.email LIKE :search';
+            $searchSql .= ' AND (ta.name LIKE :search OR u.name LIKE :search OR u.email LIKE :search)';
         }
 
         return $this->paginateQuery(

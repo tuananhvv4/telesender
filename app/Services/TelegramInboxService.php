@@ -32,6 +32,7 @@ class TelegramInboxService
              FROM telegram_accounts
              WHERE user_id = :user_id
                AND session_status = \'active\'
+               AND is_deleted = 0
              ORDER BY is_active DESC, name ASC, id ASC',
             ['user_id' => $userId]
         );
@@ -223,6 +224,7 @@ class TelegramInboxService
              INNER JOIN users u ON u.id = ta.user_id
              WHERE m.id = :id
                AND u.role = \'admin\'
+               AND ta.is_deleted = 0
              LIMIT 1',
             ['id' => $messageId]
         );
@@ -254,6 +256,7 @@ class TelegramInboxService
              INNER JOIN users u ON u.id = ta.user_id
              WHERE ta.id = :id
                AND u.role = \'admin\'
+               AND ta.is_deleted = 0
              LIMIT 1',
             ['id' => $accountId]
         );
@@ -274,6 +277,7 @@ class TelegramInboxService
              INNER JOIN users u ON u.id = ta.user_id
              WHERE d.id = :id
                AND u.role = \'admin\'
+               AND ta.is_deleted = 0
              LIMIT 1',
             ['id' => $dialogId]
         );

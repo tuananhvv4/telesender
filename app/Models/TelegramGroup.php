@@ -32,6 +32,18 @@ class TelegramGroup extends Model
         'updated_at',
     ];
 
+    public function findForUser(int $id, int $userId): ?array
+    {
+        return $this->db()->fetch(
+            'SELECT tg.*
+             FROM telegram_groups tg
+             INNER JOIN telegram_accounts ta ON ta.id = tg.telegram_account_id
+             WHERE tg.id = :id AND tg.user_id = :user_id AND ta.is_deleted = 0
+             LIMIT 1',
+            ['id' => $id, 'user_id' => $userId]
+        );
+    }
+
     public function listForUser(int $userId): array
     {
         return $this->db()->fetchAll(
@@ -39,6 +51,7 @@ class TelegramGroup extends Model
              FROM telegram_groups tg
              INNER JOIN telegram_accounts ta ON ta.id = tg.telegram_account_id
              WHERE tg.user_id = :user_id
+               AND ta.is_deleted = 0
              ORDER BY tg.id DESC',
             ['user_id' => $userId]
         );
@@ -47,7 +60,7 @@ class TelegramGroup extends Model
     public function paginateForUser(int $userId, int $page = 1, int $perPage = 20, array $filters = []): array
     {
         $bindings = ['user_id' => $userId];
-        $whereSql = ' WHERE tg.user_id = :user_id';
+        $whereSql = ' WHERE tg.user_id = :user_id AND ta.is_deleted = 0';
         $searchQuery = trim((string) ($filters['query'] ?? ''));
         $accountId = (int) ($filters['telegram_account_id'] ?? 0);
         $status = trim((string) ($filters['status'] ?? ''));

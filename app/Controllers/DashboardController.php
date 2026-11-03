@@ -11,7 +11,6 @@ use App\Models\MessageLabel;
 use App\Models\MessageTemplate;
 use App\Models\ScheduleJob;
 use App\Models\TelegramAccount;
-use App\Models\TelegramGroup;
 use App\Services\MigrationService;
 
 class DashboardController extends Controller
@@ -20,7 +19,6 @@ class DashboardController extends Controller
     {
         $userId = (int) auth()->id();
         $accounts = new TelegramAccount();
-        $groups = new TelegramGroup();
         $labels = new MessageLabel();
         $templates = new MessageTemplate();
         $schedules = new ScheduleJob();
@@ -48,13 +46,20 @@ class DashboardController extends Controller
             return;
         }
 
+        $visibleResources = app()->db()->fetch(
+            'SELECT
+                (SELECT COUNT(*) FROM telegram_groups tg INNER JOIN telegram_accounts ta ON ta.id = tg.telegram_account_id WHERE tg.user_id = :groups_user_id AND ta.is_deleted = 0) AS groups_count,
+                (SELECT COUNT(*) FROM schedule_jobs sj INNER JOIN telegram_accounts ta ON ta.id = sj.telegram_account_id WHERE sj.user_id = :schedules_user_id AND ta.is_deleted = 0) AS schedules_count',
+            ['groups_user_id' => $userId, 'schedules_user_id' => $userId]
+        ) ?? [];
+
         $this->render('dashboard/index', array_merge($data, [
             'stats' => [
-                'accounts' => $accounts->count('user_id = :user_id', ['user_id' => $userId]),
-                'groups' => $groups->count('user_id = :user_id', ['user_id' => $userId]),
+                'accounts' => $accounts->count('user_id = :user_id AND is_deleted = 0', ['user_id' => $userId]),
+                'groups' => (int) ($visibleResources['groups_count'] ?? 0),
                 'labels' => $labels->count('user_id = :user_id', ['user_id' => $userId]),
                 'templates' => $templates->count('user_id = :user_id', ['user_id' => $userId]),
-                'schedules' => $schedules->count('user_id = :user_id', ['user_id' => $userId]),
+                'schedules' => (int) ($visibleResources['schedules_count'] ?? 0),
             ],
             'recentLogs' => $logs->recentForUser($userId, 8),
             'nextSchedules' => array_values(array_filter(
@@ -73,10 +78,10 @@ class DashboardController extends Controller
                 (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active' AND (subscription_expires_at IS NULL OR subscription_expires_at >= UTC_TIMESTAMP())) AS admins_active,
                 (SELECT COUNT(*) FROM users WHERE role = 'admin' AND subscription_expires_at IS NOT NULL AND subscription_expires_at < UTC_TIMESTAMP()) AS admins_expired,
                 (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status <> 'active') AS admins_inactive,
-                (SELECT COUNT(*) FROM telegram_accounts ta INNER JOIN users u ON u.id = ta.user_id WHERE u.role = 'admin') AS accounts,
-                (SELECT COUNT(*) FROM telegram_groups tg INNER JOIN users u ON u.id = tg.user_id WHERE u.role = 'admin') AS groups,
+                (SELECT COUNT(*) FROM telegram_accounts ta INNER JOIN users u ON u.id = ta.user_id WHERE u.role = 'admin' AND ta.is_deleted = 0) AS accounts,
+                (SELECT COUNT(*) FROM telegram_groups tg INNER JOIN telegram_accounts ta ON ta.id = tg.telegram_account_id INNER JOIN users u ON u.id = tg.user_id WHERE u.role = 'admin' AND ta.is_deleted = 0) AS groups,
                 (SELECT COUNT(*) FROM message_templates mt INNER JOIN users u ON u.id = mt.user_id WHERE u.role = 'admin') AS templates,
-                (SELECT COUNT(*) FROM schedule_jobs sj INNER JOIN users u ON u.id = sj.user_id WHERE u.role = 'admin') AS schedules
+                (SELECT COUNT(*) FROM schedule_jobs sj INNER JOIN telegram_accounts ta ON ta.id = sj.telegram_account_id INNER JOIN users u ON u.id = sj.user_id WHERE u.role = 'admin' AND ta.is_deleted = 0) AS schedules
              LIMIT 1"
         ) ?? [];
 

@@ -8,7 +8,7 @@
         <div class="tc-page-actions">
             <button class="button primary" type="button" id="open_account_create">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
-                Tạo tài khoản
+                Thêm tài khoản
             </button>
         </div>
     </header>
@@ -23,8 +23,8 @@
                     <?php
                     $status = (string) $account['session_status'];
                     $isActive = (int) ($account['is_active'] ?? 1) === 1;
-                    $badgeClass = match ($status) { 'active' => 'success', 'password_required' => 'warning', 'code_sent' => 'info', default => 'warning' };
-                    $statusLabel = match ($status) { 'active' => 'Đã kết nối', 'password_required' => 'Cần mật khẩu 2FA', 'code_sent' => 'Đã gửi OTP', 'draft' => 'Chưa kết nối', default => ucfirst(str_replace('_', ' ', $status)) };
+                    $badgeClass = match ($status) { 'active' => 'success', 'password_required' => 'warning', 'code_sent', 'qr_pending' => 'info', default => 'warning' };
+                    $statusLabel = match ($status) { 'active' => 'Đã kết nối', 'password_required' => 'Cần mật khẩu 2FA', 'code_sent' => 'Đã gửi OTP', 'qr_pending' => 'Chờ quét QR', 'draft' => 'Chưa kết nối', default => ucfirst(str_replace('_', ' ', $status)) };
                     $safety = (array) ($account['safety'] ?? []);
                     $safetyMode = (string) ($safety['mode'] ?? 'safe');
                     $safetyBadge = match ($safetyMode) { 'risk_accepted' => 'danger', 'elevated' => 'warning', default => 'success' };
@@ -34,7 +34,7 @@
                             <span class="tc-record-icon telegram"><i class="fa-brands fa-telegram" aria-hidden="true"></i></span>
                             <div class="tc-record-main">
                                 <div class="tc-record-title-line"><strong><?= e($account['name']) ?></strong><span class="badge <?= e($badgeClass) ?>"><?= e($statusLabel) ?></span></div>
-                                <div class="small muted"><?= e($account['tg_username'] ?: $account['session_name']) ?> · <span class="mono"><?= e($account['phone_number']) ?></span></div>
+                                <div class="small muted"><?= e($account['tg_username'] ?: $account['session_name']) ?> · <span class="mono"><?= e($account['phone_number'] ?: 'Đăng nhập bằng QR') ?></span></div>
                             </div>
                         </div>
                         <div class="tc-account-stats">
@@ -61,6 +61,12 @@
                             <?php if (!empty($canOverrideSafety)): ?>
                                 <button class="tc-icon-button" type="button" title="Điều chỉnh chế độ" aria-label="Điều chỉnh chế độ" data-safety-mode-edit data-account-id="<?= e((string) $account['id']) ?>" data-account-name="<?= e((string) $account['name']) ?>" data-current-mode="<?= e($safetyMode) ?>" data-hourly-count="<?= e((string) ($safety['hourly_count'] ?? 0)) ?>" data-daily-count="<?= e((string) ($safety['daily_count'] ?? 0)) ?>" data-mode-policies="<?= e((string) json_encode($safety['mode_policies'] ?? [], JSON_UNESCAPED_UNICODE)) ?>"><i class="fa-solid fa-sliders" aria-hidden="true"></i></button>
                             <?php endif; ?>
+                            <button class="tc-icon-button" type="button" title="Đổi tên tài khoản" aria-label="Đổi tên tài khoản" data-account-name-edit data-account-id="<?= e((string) $account['id']) ?>" data-account-name="<?= e((string) $account['name']) ?>"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i></button>
+                            <form method="post" action="<?= e(url('/accounts/delete')) ?>" data-ajax-form data-ajax-refresh="accounts-panel" data-ajax-confirm-title="Xóa tài khoản Telegram?" data-ajax-confirm-text="Xóa tài khoản" data-ajax-confirm-message="Bạn có chắc muốn xóa tài khoản Telegram này?">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="account_id" value="<?= e((string) $account['id']) ?>">
+                                <button class="tc-icon-button danger" type="submit" title="Xóa tài khoản" aria-label="Xóa tài khoản"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
+                            </form>
                         </div>
                     </article>
                 <?php endforeach; ?>
@@ -248,17 +254,29 @@
 </section>
 
 <template id="account_form_template">
-    <form class="form-grid" method="post" action="<?= e(url('/accounts')) ?>">
-        <?= csrf_field() ?>
-        <div class="form-feedback" data-form-feedback hidden></div>
-        <div class="field">
-            <label for="account_modal_name">Tên hiển thị</label>
-            <input class="input" id="account_modal_name" type="text" name="name" placeholder="Ví dụ: Tài khoản Sale #2" required>
+    <div class="tc-account-connect" data-account-connect>
+        <div class="tc-login-methods" role="tablist" aria-label="Chọn cách đăng nhập">
+            <button class="tc-login-method is-active" type="button" role="tab" aria-selected="true" data-login-method="otp">
+                <i class="fa-solid fa-comment-dots" aria-hidden="true"></i>
+                <span><strong>Mã OTP</strong><small>Nhận mã qua Telegram</small></span>
+            </button>
+            <button class="tc-login-method" type="button" role="tab" aria-selected="false" data-login-method="qr">
+                <i class="fa-solid fa-qrcode" aria-hidden="true"></i>
+                <span><strong>Quét QR</strong><small>Nhanh, không cần nhập số</small></span>
+            </button>
         </div>
-        <div class="field">
-            <label for="account_modal_phone">Số điện thoại đăng nhập Telegram</label>
-            <div class="phone-input-group">
-                <select class="select" name="country_code" aria-label="Mã quốc gia" required>
+
+        <form class="form-grid" method="post" action="<?= e(url('/accounts')) ?>" data-login-panel="otp">
+            <?= csrf_field() ?>
+            <div class="form-feedback" data-form-feedback hidden></div>
+            <div class="field">
+                <label for="account_modal_name">Tên hiển thị</label>
+                <input class="input" id="account_modal_name" type="text" name="name" placeholder="Ví dụ: Tài khoản Sale #2" required>
+            </div>
+            <div class="field">
+                <label for="account_modal_phone">Số điện thoại đăng nhập Telegram</label>
+                <div class="phone-input-group">
+                    <select class="select" name="country_code" aria-label="Mã quốc gia" required>
                     <option value="+84" selected>VN +84</option>
                     <option value="+1">US/CA +1</option>
                     <option value="+56">CL +56</option>
@@ -284,23 +302,72 @@
                     <option value="+49">DE +49</option>
                     <option value="+7">RU +7</option>
                     <option value="+971">AE +971</option>
-                </select>
-                <input
-                    class="input"
-                    id="account_modal_phone"
-                    type="tel"
-                    name="phone_number"
-                    inputmode="numeric"
-                    autocomplete="tel-national"
-                    placeholder="987654321"
-                    aria-describedby="account_modal_phone_hint"
-                    required
-                >
+                    </select>
+                    <input class="input" id="account_modal_phone" type="tel" name="phone_number" inputmode="numeric" autocomplete="tel-national" placeholder="987654321" aria-describedby="account_modal_phone_hint" required>
+                </div>
             </div>
-            <!-- <div class="small muted" id="account_modal_phone_hint">Có thể nhập 0987654321 hoặc 987654321. Hệ thống sẽ tự bỏ số 0 ở đầu.</div> -->
+            <div class="actions">
+                <button class="button primary" type="submit" data-loading-text="Đang tạo...">Tiếp tục với OTP</button>
+                <button class="button secondary" type="button" data-crud-modal-close>Hủy</button>
+            </div>
+        </form>
+
+        <div data-login-panel="qr" hidden>
+            <form method="post" action="<?= e(url('/accounts/qr/start')) ?>" data-qr-start-form hidden>
+                <?= csrf_field() ?>
+            </form>
+
+            <div class="tc-qr-workspace" data-qr-workspace>
+                <div class="form-feedback" data-form-feedback hidden></div>
+                <div class="tc-qr-layout">
+                    <div class="tc-qr-code-card">
+                        <div class="tc-qr-code" data-qr-code><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i></div>
+                        <div class="tc-qr-timer"><span class="tc-live-dot"></span><span data-qr-status>Đang tạo mã QR...</span></div>
+                        <div class="small muted" data-qr-countdown></div>
+                    </div>
+                    <div class="tc-qr-steps">
+                        <div class="tc-qr-step"><span>1</span><div><strong>Mở Telegram trên điện thoại</strong><small>Đảm bảo bạn đã đăng nhập đúng tài khoản cần thêm.</small></div></div>
+                        <div class="tc-qr-step"><span>2</span><div><strong>Vào Cài đặt → Thiết bị</strong><small>Chọn “Liên kết thiết bị máy tính”.</small></div></div>
+                        <div class="tc-qr-step"><span>3</span><div><strong>Quét mã QR bên cạnh</strong><small>Trang này sẽ tự động xác nhận sau khi quét.</small></div></div>
+                    </div>
+                </div>
+                <form class="form-grid tc-qr-password" method="post" action="<?= e(url('/accounts/qr/password')) ?>" data-qr-password-form hidden>
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="account_id" value="">
+                    <div class="field">
+                        <label for="account_qr_password">Mật khẩu 2FA</label>
+                        <div class="tc-password-input">
+                            <input class="input" id="account_qr_password" type="password" name="password" autocomplete="current-password" required autofocus>
+                            <button type="button" aria-label="Hiện mật khẩu" title="Hiện mật khẩu" data-password-toggle><i class="fa-regular fa-eye" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="small muted" data-qr-password-hint></div>
+                    </div>
+                    <div class="tc-qr-password-notice"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>Telegram đã nhận mã QR. Nhập mật khẩu 2FA để hoàn tất.</span></div>
+                    <div class="actions tc-qr-password-actions">
+                        <button class="button primary" type="submit" data-loading-text="Đang xác minh...">Xác nhận mật khẩu</button>
+                    </div>
+                </form>
+                <div class="actions tc-qr-actions" data-qr-actions>
+                    <button class="button secondary" type="button" data-qr-refresh><i class="fa-solid fa-rotate" aria-hidden="true"></i> Tạo mã mới</button>
+                    <button class="button ghost" type="button" data-crud-modal-close>Hủy</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</template>
+
+<template id="account_name_form_template">
+    <form class="form-grid" method="post" action="<?= e(url('/accounts/update-name')) ?>" data-account-name-form>
+        <?= csrf_field() ?>
+        <input type="hidden" name="account_id" value="">
+        <div class="form-feedback" data-form-feedback hidden></div>
+        <div class="field">
+            <label for="account_edit_name">Tên hiển thị</label>
+            <input class="input" id="account_edit_name" type="text" name="name" maxlength="120" required>
+            <div class="small muted">Tên này chỉ dùng để bạn dễ nhận biết tài khoản trong hệ thống.</div>
         </div>
         <div class="actions">
-            <button class="button primary" type="submit" data-loading-text="Đang tạo...">Tạo tài khoản</button>
+            <button class="button primary" type="submit" data-loading-text="Đang lưu...">Lưu thay đổi</button>
             <button class="button secondary" type="button" data-crud-modal-close>Hủy</button>
         </div>
     </form>
@@ -364,6 +431,7 @@ document.addEventListener('DOMContentLoaded', () => {
 (function () {
     const createButton = document.getElementById('open_account_create');
     const template = document.getElementById('account_form_template');
+    const nameTemplate = document.getElementById('account_name_form_template');
     const safetyTemplate = document.getElementById('account_safety_mode_template');
 
     if (!window.TeleSenderCrudModal || !window.TeleSenderApp) {
@@ -378,9 +446,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const wrapper = document.createElement('div');
         wrapper.appendChild(fragment);
 
-        const form = wrapper.querySelector('form');
+        const form = wrapper.querySelector('[data-login-panel="otp"]');
+        const qrPanel = wrapper.querySelector('[data-login-panel="qr"]');
+        const methodButtons = wrapper.querySelectorAll('[data-login-method]');
+        const qrStartForm = wrapper.querySelector('[data-qr-start-form]');
+        const qrWorkspace = wrapper.querySelector('[data-qr-workspace]');
 
-        if (!form) {
+        if (!form || !qrPanel || !qrStartForm || !qrWorkspace) {
             return;
         }
 
@@ -426,9 +498,239 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
 
+        let qrAccountId = null;
+        let qrCompleted = false;
+        let qrTimer = null;
+        let qrPollTimer = null;
+        let qrExpiresAt = null;
+        let qrPollInFlight = false;
+        let qrStarting = false;
+        let activeLoginMethod = 'otp';
+
+        const qrStatus = wrapper.querySelector('[data-qr-status]');
+        const qrCode = wrapper.querySelector('[data-qr-code]');
+        const qrCountdown = wrapper.querySelector('[data-qr-countdown]');
+        const loginMethods = wrapper.querySelector('.tc-login-methods');
+        const qrLayout = wrapper.querySelector('.tc-qr-layout');
+        const qrPasswordForm = wrapper.querySelector('[data-qr-password-form]');
+        const qrActions = wrapper.querySelector('[data-qr-actions]');
+        const modalTitle = document.getElementById('crud_modal_title');
+        const modalDescription = document.getElementById('crud_modal_description');
+        const modalDialog = document.getElementById('crud_modal_dialog');
+        const setQrFeedback = (type, message) => {
+            const feedback = wrapper.querySelector('[data-qr-workspace] [data-form-feedback]');
+            if (!feedback) return;
+            feedback.hidden = !message;
+            feedback.className = `form-feedback ${type}`;
+            feedback.textContent = message || '';
+        };
+        const stopQrPolling = () => {
+            if (qrPollTimer) window.clearTimeout(qrPollTimer);
+            if (qrTimer) window.clearInterval(qrTimer);
+            qrPollTimer = null;
+            qrTimer = null;
+        };
+        const renderQr = (payload) => {
+            setQrFeedback('', '');
+            if (payload.account_id) qrAccountId = Number(payload.account_id);
+            if (payload.state === 'password_required') {
+                stopQrPolling();
+                loginMethods.hidden = true;
+                qrLayout.hidden = true;
+                qrActions.hidden = true;
+                qrPasswordForm.hidden = false;
+                qrPasswordForm.querySelector('[name="account_id"]').value = String(qrAccountId);
+                qrPasswordForm.querySelector('[data-qr-password-hint]').textContent = payload.hint ? `Gợi ý mật khẩu: ${payload.hint}` : '';
+                if (modalTitle) modalTitle.textContent = 'Xác minh hai bước';
+                if (modalDescription) {
+                    modalDescription.textContent = 'Tài khoản Telegram này được bảo vệ bằng mật khẩu 2FA.';
+                    modalDescription.hidden = false;
+                }
+                if (modalDialog) modalDialog.dataset.size = 'md';
+                window.setTimeout(() => qrPasswordForm.querySelector('[name="password"]')?.focus(), 50);
+                return;
+            }
+            if (payload.qr_image) {
+                qrCode.innerHTML = `<img src="${payload.qr_image}" alt="Mã QR đăng nhập Telegram">`;
+            }
+            qrExpiresAt = payload.expires_at ? new Date(payload.expires_at) : null;
+            if (qrTimer) window.clearInterval(qrTimer);
+            qrTimer = window.setInterval(() => {
+                if (!qrExpiresAt) return;
+                const left = Math.max(0, Math.ceil((qrExpiresAt.getTime() - Date.now()) / 1000));
+                qrCountdown.textContent = left > 0 ? `Mã sẽ hết hạn sau ${left} giây.` : 'Mã đã hết hạn, đang tạo mã mới...';
+                if (left === 0) {
+                    window.clearInterval(qrTimer);
+                    pollQr();
+                }
+            }, 1000);
+            qrStatus.textContent = 'Đang chờ bạn quét mã QR';
+        };
+        const pollQr = async () => {
+            if (!qrAccountId || qrPollInFlight) return;
+            qrPollInFlight = true;
+            try {
+                const payload = await window.TeleSenderApp.fetchJson('<?= e(url('/accounts/qr/poll')) ?>', {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    body: new URLSearchParams({ _token: '<?= e(csrf_token()) ?>', account_id: String(qrAccountId) }),
+                });
+                if (payload.state === 'active') {
+                    qrPollInFlight = false;
+                    stopQrPolling();
+                    qrCompleted = true;
+                    window.TeleSenderCrudModal.close();
+                    await window.TeleSenderApp.refreshRegions(['[data-live-region="accounts-panel"]']);
+                    window.TeleSenderApp.showToast('success', payload.message || 'Đã kết nối tài khoản Telegram.');
+                    return;
+                }
+                renderQr(payload);
+            } catch (error) {
+                if (Number(error.status) === 409) {
+                    qrPollInFlight = false;
+                    stopQrPolling();
+                    qrCompleted = true;
+                    window.TeleSenderCrudModal.close();
+                    window.TeleSenderApp.showToast('error', error.message);
+                    return;
+                }
+                setQrFeedback('error', error.message || 'Không thể kiểm tra trạng thái QR.');
+            }
+            qrPollInFlight = false;
+            if (activeLoginMethod === 'qr' && qrAccountId) {
+                qrPollTimer = window.setTimeout(pollQr, 2500);
+            }
+        };
+        const startQr = async () => {
+            if (qrStarting || qrAccountId) return;
+            qrStarting = true;
+            stopQrPolling();
+            qrWorkspace.hidden = false;
+            qrStartForm.hidden = true;
+            qrStatus.textContent = 'Đang tạo mã QR...';
+            qrCode.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>';
+            setQrFeedback('', '');
+            try {
+                const payload = await window.TeleSenderApp.fetchJson(qrStartForm.action, {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    body: new FormData(qrStartForm),
+                });
+                renderQr(payload);
+                if (activeLoginMethod === 'qr') {
+                    qrPollTimer = window.setTimeout(pollQr, 2000);
+                }
+            } catch (error) {
+                qrWorkspace.hidden = false;
+                qrStatus.textContent = 'Chưa tạo được mã QR';
+                setQrFeedback('error', error.message || 'Không thể tạo mã QR.');
+            } finally {
+                qrStarting = false;
+            }
+        };
+        methodButtons.forEach((button) => button.addEventListener('click', () => {
+            const method = button.dataset.loginMethod;
+            activeLoginMethod = method;
+            methodButtons.forEach((item) => {
+                const active = item === button;
+                item.classList.toggle('is-active', active);
+                item.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+            form.hidden = method !== 'otp';
+            qrPanel.hidden = method !== 'qr';
+            if (method === 'otp') {
+                stopQrPolling();
+            } else if (qrAccountId) {
+                pollQr();
+            } else {
+                startQr();
+            }
+        }));
+        qrStartForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (!qrStartForm.reportValidity()) return;
+            await startQr();
+        });
+        wrapper.querySelector('[data-qr-refresh]')?.addEventListener('click', () => {
+            stopQrPolling();
+            qrStatus.textContent = 'Đang tạo mã QR mới...';
+            qrCode.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>';
+            if (qrAccountId) {
+                pollQr();
+            } else {
+                startQr();
+            }
+        });
+        qrPasswordForm?.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (!qrPasswordForm.reportValidity()) return;
+            try {
+                const payload = await window.TeleSenderApp.fetchJson(qrPasswordForm.action, {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    body: new FormData(qrPasswordForm),
+                });
+                stopQrPolling();
+                qrCompleted = true;
+                window.TeleSenderCrudModal.close();
+                await window.TeleSenderApp.refreshRegions(['[data-live-region="accounts-panel"]']);
+                window.TeleSenderApp.showToast('success', payload.message || 'Đã kết nối tài khoản Telegram.');
+            } catch (error) {
+                setQrFeedback('error', error.message || 'Mật khẩu 2FA chưa đúng.');
+            }
+        });
+        wrapper.querySelector('[data-password-toggle]')?.addEventListener('click', (event) => {
+            const button = event.currentTarget;
+            const input = qrPasswordForm.querySelector('[name="password"]');
+            const isHidden = input.type === 'password';
+            input.type = isHidden ? 'text' : 'password';
+            button.setAttribute('aria-label', isHidden ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+            button.setAttribute('title', isHidden ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+            button.innerHTML = `<i class="fa-regular ${isHidden ? 'fa-eye-slash' : 'fa-eye'}" aria-hidden="true"></i>`;
+            input.focus();
+        });
         window.TeleSenderCrudModal.open({
-            title: 'Tạo tài khoản Telegram',
-            description: 'Vui lòng điền chính xác thông tin tài khoản của bạn.',
+            title: 'Thêm tài khoản Telegram',
+            description: 'Chọn cách đăng nhập phù hợp với bạn.',
+            size: 'lg',
+            content: wrapper,
+            onClose: () => {
+                stopQrPolling();
+                if (qrAccountId && !qrCompleted) {
+                    const formData = new FormData();
+                    formData.append('_token', '<?= e(csrf_token()) ?>');
+                    formData.append('account_id', String(qrAccountId));
+                    fetch('<?= e(url('/accounts/qr/cancel')) ?>', {
+                        method: 'POST',
+                        body: formData,
+                        credentials: 'same-origin',
+                        keepalive: true,
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    }).catch(() => {});
+                }
+            },
+        });
+    });
+
+    document.addEventListener('click', (event) => {
+        const button = event.target instanceof Element ? event.target.closest('[data-account-name-edit]') : null;
+        if (!button || !nameTemplate) return;
+        const wrapper = document.createElement('div');
+        wrapper.appendChild(nameTemplate.content.cloneNode(true));
+        const nameForm = wrapper.querySelector('[data-account-name-form]');
+        nameForm.querySelector('[name="account_id"]').value = button.dataset.accountId || '';
+        nameForm.querySelector('[name="name"]').value = button.dataset.accountName || '';
+        nameForm.addEventListener('submit', async (submitEvent) => {
+            submitEvent.preventDefault();
+            if (!nameForm.reportValidity()) return;
+            await window.TeleSenderApp.submitAjaxForm(nameForm, {
+                closeCrudModalOnSuccess: true,
+                refreshRegionsOnSuccess: ['[data-live-region="accounts-panel"]'],
+            });
+        });
+        window.TeleSenderCrudModal.open({
+            title: 'Đổi tên tài khoản',
+            description: 'Bạn có thể thay đổi tên hiển thị bất kỳ lúc nào.',
             size: 'md',
             content: wrapper,
         });
