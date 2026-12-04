@@ -2199,6 +2199,11 @@ html[data-theme="dark"] .tc-guest-theme {
 .tc-theme .tc-template-row:last-of-type { border-bottom: 0; }
 .tc-theme .tc-template-row .template-library-head { display: flex; min-width: 0; align-items: center; gap: 12px; }
 .tc-theme .tc-template-meta { display: flex; margin-top: 3px; flex-wrap: wrap; align-items: center; gap: 5px 9px; }
+.tc-theme .tc-template-sched-breakdown { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.tc-theme .tc-template-sched-stat { font-weight: 700; }
+.tc-theme .tc-template-sched-stat.is-active { color: #22c55e; }
+.tc-theme .tc-template-sched-stat.is-inactive { color: #f59e0b; }
+.tc-theme .tc-template-sched-stat.is-zero { color: var(--muted); font-weight: 500; opacity: 0.78; }
 .tc-theme .tc-template-content-kind { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-weight: 750; }
 .tc-theme .tc-template-content-kind.has-media { color: #2563eb; }
 .tc-theme .tc-template-content-kind i { font-size: 10px; }

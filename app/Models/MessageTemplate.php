@@ -30,17 +30,16 @@ class MessageTemplate extends Model
 
     public function listForUser(int $userId): array
     {
-        return $this->db()->fetchAll(
-            'SELECT mt.*, ml.name AS label_name, ml.color AS label_color,
-                    (SELECT COUNT(*)
-                     FROM schedule_jobs sj
-                     WHERE sj.message_template_id = mt.id) AS schedules_count
+        $items = $this->db()->fetchAll(
+            'SELECT mt.*, ml.name AS label_name, ml.color AS label_color
              FROM message_templates mt
              LEFT JOIN message_labels ml ON ml.id = mt.label_id
              WHERE mt.user_id = :user_id
              ORDER BY mt.id DESC',
             ['user_id' => $userId]
         );
+
+        return $this->attachScheduleStats($items);
     }
 
     public function paginateForUser(int $userId, int $page = 1, int $perPage = 15, string $query = ''): array
@@ -63,15 +62,12 @@ class MessageTemplate extends Model
             )';
         }
 
-        return $this->paginateQuery(
+        $result = $this->paginateQuery(
             'SELECT COUNT(*) AS aggregate
              FROM message_templates mt
              LEFT JOIN message_labels ml ON ml.id = mt.label_id
              WHERE mt.user_id = :user_id' . $searchSql,
-            'SELECT mt.*, ml.name AS label_name, ml.color AS label_color,
-                    (SELECT COUNT(*)
-                     FROM schedule_jobs sj
-                     WHERE sj.message_template_id = mt.id) AS schedules_count
+            'SELECT mt.*, ml.name AS label_name, ml.color AS label_color
              FROM message_templates mt
              LEFT JOIN message_labels ml ON ml.id = mt.label_id
              WHERE mt.user_id = :user_id' . $searchSql . '
@@ -80,6 +76,66 @@ class MessageTemplate extends Model
             $page,
             $perPage
         );
+
+        $result['items'] = $this->attachScheduleStats($result['items']);
+        return $result;
+    }
+
+    private function attachScheduleStats(array $templates): array
+    {
+        if ($templates === []) {
+            return [];
+        }
+
+        $templateIds = array_values(array_unique(array_map(
+            static fn (array $template): int => (int) $template['id'],
+            $templates
+        )));
+        $placeholders = [];
+        $bindings = [];
+
+        foreach ($templateIds as $index => $templateId) {
+            $key = 'tpl_' . $index;
+            $placeholders[] = ':' . $key;
+            $bindings[$key] = $templateId;
+        }
+
+        $rows = $this->db()->fetchAll(
+            'SELECT
+                sj.message_template_id,
+                COUNT(*) AS schedules_count,
+                COALESCE(SUM(sj.status = \'active\'), 0) AS active_schedules_count,
+                COALESCE(SUM(sj.status <> \'active\'), 0) AS inactive_schedules_count
+             FROM schedule_jobs sj
+             INNER JOIN telegram_accounts ta ON ta.id = sj.telegram_account_id
+             WHERE sj.message_template_id IN (' . implode(', ', $placeholders) . ')
+               AND ta.is_deleted = 0
+             GROUP BY sj.message_template_id',
+            $bindings
+        );
+
+        $statsByTemplate = [];
+        foreach ($rows as $row) {
+            $statsByTemplate[(int) $row['message_template_id']] = [
+                'schedules_count' => (int) ($row['schedules_count'] ?? 0),
+                'active_schedules_count' => (int) ($row['active_schedules_count'] ?? 0),
+                'inactive_schedules_count' => (int) ($row['inactive_schedules_count'] ?? 0),
+            ];
+        }
+
+        foreach ($templates as &$template) {
+            $stats = $statsByTemplate[(int) $template['id']] ?? [
+                'schedules_count' => 0,
+                'active_schedules_count' => 0,
+                'inactive_schedules_count' => 0,
+            ];
+            $template['schedules_count'] = $stats['schedules_count'];
+            $template['active_schedules_count'] = $stats['active_schedules_count'];
+            $template['inactive_schedules_count'] = $stats['inactive_schedules_count'];
+        }
+        unset($template);
+
+        return $templates;
     }
 
     public function countUsingCustomEmojiToken(int $userId, string $slug): int

@@ -86,6 +86,9 @@ foreach ($templates as $template) {
                 $contentKind = $sourceMediaType !== ''
                     ? ($savedMessageContentKinds[$sourceMediaType] ?? ['label' => 'Có media', 'icon' => 'fa-regular fa-file-image'])
                     : ['label' => 'Chỉ văn bản', 'icon' => 'fa-solid fa-align-left'];
+                $totalSchedules = (int) ($template['schedules_count'] ?? 0);
+                $activeSchedules = (int) ($template['active_schedules_count'] ?? 0);
+                $inactiveSchedules = (int) ($template['inactive_schedules_count'] ?? 0);
                 ?>
                 <article class="list-item template-library-item entity-list-item tc-template-row">
                     <div class="template-library-head">
@@ -93,7 +96,17 @@ foreach ($templates as $template) {
                         <div class="tc-record-main">
                             <strong><?= e($template['name']) ?></strong>
                             <div class="small muted tc-template-meta">
-                                <span><?= e((string) ((int) ($template['schedules_count'] ?? 0))) ?> lịch gửi<?= !empty($template['label_name']) ? ' · ' . e($template['label_name']) : '' ?></span>
+                                <span class="tc-template-sched-breakdown">
+                                    <span><?= e((string) $totalSchedules) ?> lịch gửi</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span class="tc-template-sched-stat is-active<?= $activeSchedules === 0 ? ' is-zero' : '' ?>"><?= e((string) $activeSchedules) ?> hoạt động</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span class="tc-template-sched-stat is-inactive<?= $inactiveSchedules === 0 ? ' is-zero' : '' ?>"><?= e((string) $inactiveSchedules) ?> không hoạt động</span>
+                                    <?php if (!empty($template['label_name'])): ?>
+                                        <span aria-hidden="true">·</span>
+                                        <span><?= e($template['label_name']) ?></span>
+                                    <?php endif; ?>
+                                </span>
                                 <?php if ($isForwardTemplate): ?>
                                     <span class="tc-template-content-kind <?= $sourceMediaType !== '' ? 'has-media' : 'text-only' ?>" title="<?= e($contentKind['label']) ?>">
                                         <i class="<?= e($contentKind['icon']) ?>" aria-hidden="true"></i>
