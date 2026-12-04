@@ -296,7 +296,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         source.content.childNodes.forEach((node) => output.appendChild(cleanNode(node)));
-        return output.innerHTML.replace(/\n/g, '<br>');
+        return output.innerHTML
+            .replace(/\n/g, '<br>')
+            .replace(/<br>(<(?:blockquote|pre|table)\b)/gi, '$1')
+            .replace(/(<\/(?:blockquote|pre|table)>)<br>/gi, '$1');
     }
 
     document.querySelectorAll('[data-log-message-preview]').forEach((preview) => {

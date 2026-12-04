@@ -81,14 +81,17 @@ class TelegramGroup extends Model
         }
 
         if ($searchQuery !== '') {
+            $searchValue = '%' . $searchQuery . '%';
             $whereSql .= ' AND (
-                tg.title LIKE :search
-                OR tg.peer_identifier LIKE :search
-                OR tg.topic_title LIKE :search
-                OR tg.notes LIKE :search
-                OR ta.name LIKE :search
+                tg.title LIKE :search_1
+                OR tg.peer_identifier LIKE :search_2
+                OR tg.topic_title LIKE :search_3
+                OR tg.notes LIKE :search_4
+                OR ta.name LIKE :search_5
             )';
-            $bindings['search'] = '%' . $searchQuery . '%';
+            for ($i = 1; $i <= 5; $i++) {
+                $bindings['search_' . $i] = $searchValue;
+            }
         }
 
         return $this->paginateQuery(

@@ -394,6 +394,7 @@ class SuperAdminController extends Controller
             $query
         );
         $policy = new AccountSafetyPolicyService(app()->db(), new CronExpression());
+        $policy->preloadUsage(array_column($result['items'], 'id'));
         $result['items'] = array_map(static function (array $account) use ($policy): array {
             $account['safety'] = $policy->statusForAccount($account);
             return $account;

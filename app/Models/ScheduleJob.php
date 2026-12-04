@@ -201,24 +201,27 @@ class ScheduleJob extends Model
         }
 
         if ($searchQuery !== '') {
+            $searchValue = '%' . $searchQuery . '%';
             $whereSql .= ' AND (
-                mt.name LIKE :search
-                OR ta.name LIKE :search
-                OR tg.title LIKE :search
-                OR tg.topic_title LIKE :search
+                mt.name LIKE :search_1
+                OR ta.name LIKE :search_2
+                OR tg.title LIKE :search_3
+                OR tg.topic_title LIKE :search_4
                 OR EXISTS (
                     SELECT 1
                     FROM schedule_job_groups search_sjg
                     INNER JOIN telegram_groups search_tg ON search_tg.id = search_sjg.telegram_group_id
                     WHERE search_sjg.schedule_job_id = sj.id
-                      AND (search_tg.title LIKE :search OR search_tg.topic_title LIKE :search)
+                      AND (search_tg.title LIKE :search_5 OR search_tg.topic_title LIKE :search_6)
                 )
-                OR sj.schedule_type LIKE :search
-                OR sj.timezone LIKE :search
-                OR sj.cron_expression LIKE :search
-                OR sj.last_error LIKE :search
+                OR sj.schedule_type LIKE :search_7
+                OR sj.timezone LIKE :search_8
+                OR sj.cron_expression LIKE :search_9
+                OR sj.last_error LIKE :search_10
             )';
-            $bindings['search'] = '%' . $searchQuery . '%';
+            for ($i = 1; $i <= 10; $i++) {
+                $bindings['search_' . $i] = $searchValue;
+            }
         }
 
         return $whereSql;

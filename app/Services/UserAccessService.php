@@ -23,10 +23,17 @@ class UserAccessService
             return;
         }
 
-        $this->db->update('users', [
-            'role' => 'super_admin',
-            'updated_at' => gmdate('Y-m-d H:i:s'),
-        ], 'email = :email', ['email' => $email]);
+        $this->db->query(
+            'UPDATE users
+             SET role = :new_role, updated_at = :updated_at
+             WHERE email = :email AND role <> :expected_role',
+            [
+                'new_role' => 'super_admin',
+                'updated_at' => gmdate('Y-m-d H:i:s'),
+                'email' => $email,
+                'expected_role' => 'super_admin',
+            ]
+        );
     }
 
     public function superAdminEmail(): string

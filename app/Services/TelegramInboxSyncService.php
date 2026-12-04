@@ -508,14 +508,16 @@ class TelegramInboxSyncService
             }
 
             foreach ($topics as $forumTopic) {
+                $topicIdValue = (int) $forumTopic['topic_id'];
                 $db->query(
                     'UPDATE telegram_inbox_messages
                      SET topic_id = :topic_id, updated_at = :updated_at
                      WHERE telegram_inbox_dialog_id = :dialog_id
-                       AND telegram_message_id = :topic_id
+                       AND telegram_message_id = :message_topic_id
                        AND topic_id IS NULL',
                     [
-                        'topic_id' => (int) $forumTopic['topic_id'],
+                        'topic_id' => $topicIdValue,
+                        'message_topic_id' => $topicIdValue,
                         'updated_at' => $now,
                         'dialog_id' => (int) $dialog['id'],
                     ]

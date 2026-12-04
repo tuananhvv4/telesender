@@ -171,8 +171,11 @@ class TelegramAccount extends Model
         $searchSql = ' WHERE ta.is_deleted = 0';
         $query = trim($query);
         if ($query !== '') {
-            $bindings['search'] = '%' . $query . '%';
-            $searchSql .= ' AND (ta.name LIKE :search OR u.name LIKE :search OR u.email LIKE :search)';
+            $searchValue = '%' . $query . '%';
+            $bindings['search_1'] = $searchValue;
+            $bindings['search_2'] = $searchValue;
+            $bindings['search_3'] = $searchValue;
+            $searchSql .= ' AND (ta.name LIKE :search_1 OR u.name LIKE :search_2 OR u.email LIKE :search_3)';
         }
 
         return $this->paginateQuery(

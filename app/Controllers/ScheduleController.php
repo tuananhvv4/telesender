@@ -46,13 +46,28 @@ class ScheduleController extends Controller
             'status' => $selectedStatus,
         ];
         $allSchedules = $this->schedules->listForUser($userId, $filters);
-        $pageResult = $this->schedules->paginateForUser(
-            $userId,
-            (int) $request->query('page', 1),
-            pagination_per_page(15, [10, 15, 20, 30, 50]),
-            $filters
-        );
-        $schedules = $pageResult['items'];
+        $perPage = pagination_per_page(15, [10, 15, 20, 30, 50]);
+        $total = count($allSchedules);
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page = max(1, (int) $request->query('page', 1));
+        if ($total > 0 && $page > $totalPages) {
+            $page = $totalPages;
+        }
+        $offset = max(0, ($page - 1) * $perPage);
+        $schedules = $total === 0 ? [] : array_slice($allSchedules, $offset, $perPage);
+        $pagination = [
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $total,
+            'total_pages' => $totalPages,
+            'from' => $total === 0 ? 0 : ($offset + 1),
+            'to' => $total === 0 ? 0 : min($total, $offset + count($schedules)),
+            'has_prev' => $page > 1,
+            'has_next' => $page < $totalPages,
+            'prev_page' => $page > 1 ? $page - 1 : null,
+            'next_page' => $page < $totalPages ? $page + 1 : null,
+        ];
+        $scheduler->preloadAccountUsage(array_column($schedules, 'telegram_account_id'));
         $scheduleAnalyses = [];
         $scheduleSummaries = [];
         $scheduleManualGuards = [];
@@ -129,7 +144,7 @@ class ScheduleController extends Controller
             'scheduleModes' => $builder->modeOptions(),
             'defaultFormScheduleState' => $builder->defaultFormData($defaultTimezone),
             'scheduleFormStates' => $scheduleFormStates ?? [],
-            'pagination' => $pageResult['pagination'],
+            'pagination' => $pagination,
         ]);
     }
 

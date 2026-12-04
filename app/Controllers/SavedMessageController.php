@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Core\Controller;
 use App\Core\Request;
+use App\Core\Session;
 use App\Models\TelegramAccount;
 use App\Services\TelegramSavedMessageService;
 use App\Services\TelegramService;
@@ -25,6 +26,8 @@ class SavedMessageController extends Controller
         if ((string) ($account['session_status'] ?? '') !== 'active') {
             $this->jsonError('Telegram account chưa đăng nhập hoàn tất.', 422);
         }
+
+        Session::close();
 
         try {
             $page = (new TelegramSavedMessageService(new TelegramService()))->page(

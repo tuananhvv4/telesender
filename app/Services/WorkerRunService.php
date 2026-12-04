@@ -71,17 +71,31 @@ class WorkerRunService
         }
     }
 
+    public function cleanupExpired(?int $retentionDays = null): void
+    {
+        $days = max(1, $retentionDays ?? (int) config('safety.worker_run_retention_days', 14));
+
+        try {
+            $this->db->query(
+                'DELETE FROM worker_runs WHERE started_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ' . $days . ' DAY)'
+            );
+        } catch (Throwable) {
+            // Cleanup must never interrupt the delivery cron.
+        }
+    }
+
     public function dashboard(int $limit = 100): array
     {
         try {
             $summary = $this->db->fetch(
                 "SELECT
                     SUM(status = 'running' AND started_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 10 MINUTE)) AS active_count,
-                    SUM(started_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR)) AS runs_24h,
-                    SUM(success_count) AS success_total,
-                    SUM(failed_count) AS failed_total,
+                    COUNT(*) AS runs_24h,
+                    COALESCE(SUM(success_count), 0) AS success_total,
+                    COALESCE(SUM(failed_count), 0) AS failed_total,
                     MAX(started_at) AS last_started_at
-                 FROM worker_runs"
+                 FROM worker_runs
+                 WHERE started_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR)"
             ) ?? [];
             $runs = $this->db->fetchAll(
                 'SELECT * FROM worker_runs ORDER BY id DESC LIMIT ' . max(1, min(200, $limit))

@@ -62,11 +62,14 @@ class User extends Model
         $query = trim($query);
 
         if ($query !== '') {
-            $bindings['search'] = '%' . $query . '%';
+            $searchValue = '%' . $query . '%';
+            $bindings['search_1'] = $searchValue;
+            $bindings['search_2'] = $searchValue;
+            $bindings['search_3'] = $searchValue;
             $searchSql = ' AND (
-                u.name LIKE :search
-                OR u.email LIKE :search
-                OR u.status LIKE :search
+                u.name LIKE :search_1
+                OR u.email LIKE :search_2
+                OR u.status LIKE :search_3
             )';
         }
 

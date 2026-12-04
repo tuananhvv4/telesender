@@ -22,4 +22,6 @@ return [
         'warn_min_gap_minutes' => 60,
         'high_min_gap_minutes' => 30,
     ],
+    'posting_permission_cache_minutes' => 30,
+    'worker_run_retention_days' => 14,
 ];

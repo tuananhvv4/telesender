@@ -207,22 +207,128 @@ const PremiumEmoji = TiptapNode.create({
   },
 });
 
+const EDITOR_BLOCK_TAGS = new Set(['BLOCKQUOTE', 'PRE', 'TABLE', 'UL', 'OL', 'P', 'DIV']);
+
+function splitInlineNodeOnBr(node) {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return [[node.cloneNode(true)]];
+  }
+
+  if (!(node instanceof HTMLElement)) {
+    return [[]];
+  }
+
+  if (node.tagName === 'BR') {
+    return [[], []];
+  }
+
+  if (node.tagName === 'SPAN' && node.hasAttribute('data-premium-emoji')) {
+    return [[node.cloneNode(true)]];
+  }
+
+  let lines = [[]];
+  node.childNodes.forEach((child) => {
+    const childLines = splitInlineNodeOnBr(child);
+    lines[lines.length - 1].push(...childLines[0]);
+    for (let index = 1; index < childLines.length; index++) {
+      lines.push(childLines[index]);
+    }
+  });
+
+  return lines.map((lineNodes) => {
+    if (lineNodes.length === 0) {
+      return [];
+    }
+    const wrapper = node.cloneNode(false);
+    lineNodes.forEach((lineNode) => wrapper.appendChild(lineNode));
+    return [wrapper];
+  });
+}
+
+function isLineEmpty(lineNodes) {
+  return lineNodes.every(
+    (node) => node.nodeType === Node.TEXT_NODE && (node.textContent || '') === ''
+  );
+}
+
+function splitInlineRunToParagraphs(nodes, precededByBlock, followedByBlock) {
+  const lines = [[]];
+  nodes.forEach((node) => {
+    const nodeLines = splitInlineNodeOnBr(node);
+    lines[lines.length - 1].push(...nodeLines[0]);
+    for (let index = 1; index < nodeLines.length; index++) {
+      lines.push(nodeLines[index]);
+    }
+  });
+
+  if (precededByBlock && lines.length > 0 && isLineEmpty(lines[0])) {
+    lines.shift();
+  }
+  if (followedByBlock && lines.length > 0 && isLineEmpty(lines[lines.length - 1])) {
+    lines.pop();
+  }
+
+  return lines.map((lineNodes) => {
+    const paragraph = document.createElement('p');
+    lineNodes.forEach((lineNode) => paragraph.appendChild(lineNode));
+    return paragraph;
+  });
+}
+
+function normalizeContainerToBlocks(container) {
+  const output = document.createElement('div');
+  let inlineRun = [];
+  let lastWasBlock = false;
+
+  const flushInlineRun = (followedByBlock) => {
+    if (inlineRun.length === 0) return;
+    const paragraphs = splitInlineRunToParagraphs(inlineRun, lastWasBlock, followedByBlock);
+    paragraphs.forEach((paragraph) => output.appendChild(paragraph));
+    inlineRun = [];
+  };
+
+  Array.from(container.childNodes).forEach((node) => {
+    if (node instanceof HTMLElement && EDITOR_BLOCK_TAGS.has(node.tagName)) {
+      flushInlineRun(true);
+      if (node.tagName === 'BLOCKQUOTE') {
+        const quote = document.createElement('blockquote');
+        quote.innerHTML = normalizeContainerToBlocks(node);
+        output.appendChild(quote);
+      } else {
+        output.appendChild(node.cloneNode(true));
+      }
+      lastWasBlock = true;
+      return;
+    }
+
+    inlineRun.push(node);
+  });
+
+  flushInlineRun(false);
+  return output.innerHTML;
+}
+
 function tokenizedContent(value, parseMode, emojiMap) {
   const source = String(value || '');
   const mode = String(parseMode || '').toUpperCase();
-  const html = String(parseMode || '').toUpperCase() === 'HTML'
-    ? preserveLegacyHtmlLineBreaks(source)
-    : escapeHtml(source).replace(/\r?\n/g, '<br>');
 
-  if (mode !== 'HTML') return html;
+  if (mode !== 'HTML') {
+    const lines = source.replace(/\r\n?/g, '\n').split('\n');
+    return lines.map((line) => `<p>${line === '' ? '' : escapeHtml(line)}</p>`).join('');
+  }
 
-  return html.replace(/\{\{ce:([a-z0-9._-]+)\}\}/ig, (token, slugValue) => {
+  const htmlWithBreaks = preserveLegacyHtmlLineBreaks(source);
+  const tokenizedHtml = htmlWithBreaks.replace(/\{\{ce:([a-z0-9._-]+)\}\}/ig, (token, slugValue) => {
     const slug = String(slugValue).toLowerCase();
     const emoji = emojiMap.get(slug);
     if (!emoji) return escapeHtml(token);
 
     return `<span data-premium-emoji="${escapeHtml(slug)}" data-editor-emoji-token="${escapeHtml(token)}" data-emoji-fallback="${escapeHtml(emoji.fallback_emoji || '')}" data-emoji-preview="${escapeHtml(emoji.preview_url || '')}">${escapeHtml(emoji.fallback_emoji || '')}</span>`;
   });
+
+  const template = document.createElement('template');
+  template.innerHTML = tokenizedHtml;
+  return normalizeContainerToBlocks(template.content);
 }
 
 function textContent(node) {
@@ -306,6 +412,7 @@ function serializeBlock(node, depth = 0, plainText = false) {
 function serializeDocument(documentNode, parseMode) {
   const plainText = String(parseMode || '').toUpperCase() !== 'HTML';
   const blocks = (documentNode.content || []).map((node) => serializeBlock(node, 0, plainText));
+  if (blocks.length === 1 && blocks[0] === '') return '';
   return blocks.join(plainText ? '\n' : '<br>');
 }
 

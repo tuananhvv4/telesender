@@ -64,6 +64,8 @@ class CustomEmojiController extends Controller
             exit;
         }
 
+        Session::close();
+
         $preview = $this->previews->resolve($emoji, $userId);
 
         if ($preview === null) {

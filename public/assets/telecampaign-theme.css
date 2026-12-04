@@ -2824,8 +2824,8 @@ html[data-theme="dark"] .tc-theme .template-editor-surface .ProseMirror blockquo
 }
 
 .tc-theme .template-editor-surface .ProseMirror blockquote {
-  margin: 10px 0;
-  padding: 10px 14px;
+  margin: 4px 0;
+  padding: 8px 12px;
   border-left: 3px solid #3049b5;
   border-radius: 0 10px 10px 0;
   background: #f8fafc;

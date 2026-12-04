@@ -61,28 +61,35 @@ class DispatchLog extends Model
         $query = trim($query);
 
         if ($query !== '') {
-            $bindings['search'] = '%' . $query . '%';
+            $searchValue = '%' . $query . '%';
+            for ($i = 1; $i <= 9; $i++) {
+                $bindings['search_' . $i] = $searchValue;
+            }
             $searchSql = ' AND (
-                dl.status LIKE :search
-                OR dl.request_id LIKE :search
-                OR dl.message_preview LIKE :search
-                OR dl.error_message LIKE :search
-                OR ta.name LIKE :search
-                OR tg.title LIKE :search
-                OR mt.name LIKE :search
-                OR dl.template_name_snapshot LIKE :search
-                OR ml.name LIKE :search
+                dl.status LIKE :search_1
+                OR dl.request_id LIKE :search_2
+                OR dl.message_preview LIKE :search_3
+                OR dl.error_message LIKE :search_4
+                OR ta.name LIKE :search_5
+                OR tg.title LIKE :search_6
+                OR mt.name LIKE :search_7
+                OR dl.template_name_snapshot LIKE :search_8
+                OR ml.name LIKE :search_9
             )';
         }
 
-        $result = $this->paginateQuery(
-            'SELECT COUNT(*) AS aggregate
+        $countSql = $query !== ''
+            ? 'SELECT COUNT(*) AS aggregate
              FROM dispatch_logs dl
              LEFT JOIN telegram_accounts ta ON ta.id = dl.telegram_account_id
              LEFT JOIN telegram_groups tg ON tg.id = dl.telegram_group_id
              LEFT JOIN message_templates mt ON mt.id = dl.message_template_id
              LEFT JOIN message_labels ml ON ml.id = dl.label_id
-             WHERE dl.user_id = :user_id' . $searchSql,
+             WHERE dl.user_id = :user_id' . $searchSql
+            : 'SELECT COUNT(*) AS aggregate FROM dispatch_logs dl WHERE dl.user_id = :user_id';
+
+        $result = $this->paginateQuery(
+            $countSql,
             "SELECT dl.*, ta.name AS account_name, tg.title AS group_title,
                     COALESCE(mt.name, dl.template_name_snapshot) AS template_name,
                     COALESCE(dl.message_body_snapshot, dl.message_preview) AS rendered_message_body,

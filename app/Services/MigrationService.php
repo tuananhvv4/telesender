@@ -16,43 +16,52 @@ class MigrationService
 
     public function migrate(?string $targetVersion = null): array
     {
-        $this->ensureTable();
-        $migrations = $this->loadMigrations();
-        $targetVersion = $this->normalizeTargetVersion($targetVersion, $migrations);
-        $executed = $this->executedVersions($migrations);
-        $applied = [];
-
-        foreach ($migrations as $migration) {
-            if (isset($executed[$migration->version])) {
-                continue;
-            }
-
-            if ($targetVersion !== null && $this->compareVersions($migration->version, $targetVersion) > 0) {
-                continue;
-            }
-
-            try {
-                $migration->up($this->pdo);
-                $this->recordMigration($migration->version, $migration->name);
-                $applied[] = $migration->version;
-            } catch (\Throwable $exception) {
-                if ($this->pdo->inTransaction()) {
-                    $this->pdo->rollBack();
-                }
-
-                throw new RuntimeException(
-                    sprintf('Migration %s thất bại: %s', $migration->version, $exception->getMessage()),
-                    0,
-                    $exception
-                );
-            }
+        $lockRow = $this->pdo->query("SELECT GET_LOCK('tele_sender_migrate', 15) AS acquired")->fetch(PDO::FETCH_ASSOC);
+        if ((int) ($lockRow['acquired'] ?? 0) !== 1) {
+            throw new RuntimeException('Một tiến trình migration khác đang chạy. Hãy thử lại sau ít giây.');
         }
 
-        return [
-            'target_version' => $targetVersion,
-            'applied_versions' => $applied,
-            'current_version' => $this->currentVersion(),
-        ];
+        try {
+            $this->ensureTable();
+            $migrations = $this->loadMigrations();
+            $targetVersion = $this->normalizeTargetVersion($targetVersion, $migrations);
+            $executed = $this->executedVersions($migrations);
+            $applied = [];
+
+            foreach ($migrations as $migration) {
+                if (isset($executed[$migration->version])) {
+                    continue;
+                }
+
+                if ($targetVersion !== null && $this->compareVersions($migration->version, $targetVersion) > 0) {
+                    continue;
+                }
+
+                try {
+                    $migration->up($this->pdo);
+                    $this->recordMigration($migration->version, $migration->name);
+                    $applied[] = $migration->version;
+                } catch (\Throwable $exception) {
+                    if ($this->pdo->inTransaction()) {
+                        $this->pdo->rollBack();
+                    }
+
+                    throw new RuntimeException(
+                        sprintf('Migration %s thất bại: %s', $migration->version, $exception->getMessage()),
+                        0,
+                        $exception
+                    );
+                }
+            }
+
+            return [
+                'target_version' => $targetVersion,
+                'applied_versions' => $applied,
+                'current_version' => $this->currentVersion(),
+            ];
+        } finally {
+            $this->pdo->query("SELECT RELEASE_LOCK('tele_sender_migrate')");
+        }
     }
 
     public function currentVersion(): ?string

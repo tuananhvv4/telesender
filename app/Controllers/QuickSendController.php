@@ -36,6 +36,8 @@ class QuickSendController extends Controller
     {
         $userId = (int) auth()->id();
         $safety = new AccountSafetyPolicyService(app()->db());
+        $userAccounts = $this->accounts->listForUser($userId);
+        $safety->preloadUsage(array_column($userAccounts, 'id'));
         $accounts = array_values(array_map(static function (array $account) use ($safety): array {
             $status = $safety->statusForAccount($account);
             return [
@@ -54,7 +56,7 @@ class QuickSendController extends Controller
                 'circuit_breaker_active' => (bool) $status['circuit_breaker_active'],
                 'circuit_breaker_until' => $status['circuit_breaker_until'],
             ];
-        }, $this->accounts->listForUser($userId)));
+        }, $userAccounts));
 
         $groups = array_values(array_map(static fn (array $group): array => [
             'id' => (int) $group['id'],

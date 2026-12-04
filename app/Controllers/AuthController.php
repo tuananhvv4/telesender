@@ -15,6 +15,7 @@ class AuthController extends Controller
     public function showLogin(Request $request): void
     {
         $access = new UserAccessService(app()->db());
+        $access->syncSuperAdminRole();
 
         $this->render('auth/login', [
             'title' => 'Đăng nhập',
@@ -57,6 +58,7 @@ class AuthController extends Controller
     public function showRegister(Request $request): void
     {
         $access = new UserAccessService(app()->db());
+        $access->syncSuperAdminRole();
 
         if (!$access->canShowRegisterLink()) {
             $this->redirectWith('/login', error: 'Chức năng đăng ký đang bị tắt.');
@@ -71,6 +73,7 @@ class AuthController extends Controller
     public function register(Request $request): void
     {
         $access = new UserAccessService(app()->db());
+        $access->syncSuperAdminRole();
 
         if (!$access->canShowRegisterLink()) {
             $this->redirectWith('/login', error: 'Chức năng đăng ký đang bị tắt.');

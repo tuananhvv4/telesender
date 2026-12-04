@@ -27,9 +27,9 @@
         root.setAttribute('data-theme', theme);
     })();
     </script>
-    <link rel="stylesheet" href="<?= e(asset('app.css')) ?>">
+    <link rel="stylesheet" href="<?= e(asset('app.min.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset('vendor/fontawesome/css/all.min.css')) ?>">
-    <link rel="stylesheet" href="<?= e(asset('telecampaign-theme.css')) ?>">
+    <link rel="stylesheet" href="<?= e(asset('telecampaign-theme.min.css')) ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">

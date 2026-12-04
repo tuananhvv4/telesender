@@ -8,6 +8,9 @@ use App\Services\UserAccessService;
 
 class Auth
 {
+    private ?array $cachedUser = null;
+    private ?int $cachedUserId = null;
+
     public function __construct(private readonly Database $db)
     {
     }
@@ -19,6 +22,11 @@ class Auth
 
     public function attemptDetailed(string $email, string $password): array
     {
+        $access = $this->access();
+        if (mb_strtolower(trim($email)) === $access->superAdminEmail()) {
+            $access->syncSuperAdminRole();
+        }
+
         $user = $this->db->fetch(
             'SELECT * FROM users WHERE email = :email LIMIT 1',
             ['email' => $email]
@@ -41,7 +49,10 @@ class Auth
         }
 
         Session::regenerate();
-        Session::put('auth_user_id', (int) $user['id']);
+        $userId = (int) $user['id'];
+        Session::put('auth_user_id', $userId);
+        $this->cachedUserId = $userId;
+        $this->cachedUser = $user;
 
         return [
             'ok' => true,
@@ -66,10 +77,20 @@ class Auth
         $id = $this->id();
 
         if ($id === null) {
+            $this->cachedUserId = null;
+            $this->cachedUser = null;
             return null;
         }
 
-        return $this->db->fetch('SELECT * FROM users WHERE id = :id LIMIT 1', ['id' => $id]);
+        if ($this->cachedUserId === $id) {
+            return $this->cachedUser;
+        }
+
+        $user = $this->db->fetch('SELECT * FROM users WHERE id = :id LIMIT 1', ['id' => $id]);
+        $this->cachedUserId = $id;
+        $this->cachedUser = $user;
+
+        return $user;
     }
 
     public function access(): UserAccessService
@@ -79,6 +100,8 @@ class Auth
 
     public function logout(): void
     {
+        $this->cachedUserId = null;
+        $this->cachedUser = null;
         Session::forget('auth_user_id');
         Session::destroy();
     }

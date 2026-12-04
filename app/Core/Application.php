@@ -28,11 +28,13 @@ class Application
 
         date_default_timezone_set((string) $this->config('app.timezone', 'UTC'));
 
-        Session::start((string) env('SESSION_NAME', 'tele_sender_session'));
-
         $this->request = Request::capture();
+
+        if (PHP_SAPI !== 'cli' && !$this->isStatelessPath($this->request->path())) {
+            Session::start((string) env('SESSION_NAME', 'tele_sender_session'));
+        }
+
         $this->database = new Database($this->config('database'));
-        (new UserAccessService($this->database))->syncSuperAdminRole();
         $this->auth = new Auth($this->database);
         $this->router = new Router($this);
 
@@ -51,6 +53,12 @@ class Application
 
     public function run(): void
     {
+        if (PHP_SAPI !== 'cli' && !headers_sent()) {
+            header('X-Content-Type-Options: nosniff');
+            header('X-Frame-Options: DENY');
+            header('Referrer-Policy: strict-origin-when-cross-origin');
+        }
+
         try {
             $this->router->dispatch($this->request);
         } catch (HttpException $exception) {
@@ -126,6 +134,17 @@ class Application
     public function auth(): Auth
     {
         return $this->auth;
+    }
+
+    private function isStatelessPath(string $path): bool
+    {
+        return in_array($path, [
+            '/health',
+            '/system/asset-version',
+            '/cron/run',
+            '/cron/inbox-sync',
+            '/system/migrate',
+        ], true);
     }
 
     private function loadConfig(): void

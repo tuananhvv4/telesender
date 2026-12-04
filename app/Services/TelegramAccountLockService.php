@@ -12,7 +12,7 @@ class TelegramAccountLockService
     public const TYPE_INBOX_SYNC = 'inbox_sync';
     public const TYPE_MEDIA = 'media';
 
-    private ?bool $supportsOwnedLocks = null;
+    private static ?bool $supportsOwnedLocks = null;
     private array $legacyLocks = [];
 
     public function __construct(private readonly Database $db)
@@ -210,13 +210,13 @@ class TelegramAccountLockService
 
     private function supportsOwnedLocks(): bool
     {
-        if ($this->supportsOwnedLocks !== null) {
-            return $this->supportsOwnedLocks;
+        if (self::$supportsOwnedLocks !== null) {
+            return self::$supportsOwnedLocks;
         }
 
         $typeColumn = $this->db->fetch("SHOW COLUMNS FROM telegram_accounts LIKE 'operation_lock_type'");
         $tokenColumn = $this->db->fetch("SHOW COLUMNS FROM telegram_accounts LIKE 'operation_lock_token'");
 
-        return $this->supportsOwnedLocks = $typeColumn !== null && $tokenColumn !== null;
+        return self::$supportsOwnedLocks = $typeColumn !== null && $tokenColumn !== null;
     }
 }

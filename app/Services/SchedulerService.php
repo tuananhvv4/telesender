@@ -17,6 +17,7 @@ class SchedulerService
     private ?AccountSafetyPolicyService $safetyPolicyService = null;
     private ?NotificationService $notificationService = null;
     private ?TelegramAccountLockService $accountLockService = null;
+    private ?ScheduleRiskAnalyzer $riskAnalyzer = null;
     private array $accountLockTokens = [];
 
     public function __construct(
@@ -26,6 +27,11 @@ class SchedulerService
     ) {
     }
 
+    public function preloadAccountUsage(array $accountIds): void
+    {
+        $this->safety()->preloadUsage($accountIds);
+    }
+
     public function calculateNextRun(string $expression, string $timezone, ?DateTimeImmutable $from = null): string
     {
         $from ??= new DateTimeImmutable('now', new DateTimeZone('UTC'));
@@ -33,50 +39,62 @@ class SchedulerService
         return $nextLocal->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     }
 
-    public function dispatchDueJobs(): array
+    public function dispatchDueJobs(?int $maxRuntimeSeconds = null): array
     {
+        $startedAt = microtime(true);
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
         $jobs = $this->db->fetchAll(
-            'SELECT sj.*, ta.name AS account_name, ta.phone_number, ta.session_name, ta.session_status,
-                    ta.last_sent_at, ta.cooldown_until, ta.cooldown_reason, ta.is_active AS account_active,
-                    ta.safety_mode, ta.circuit_breaker_until, ta.circuit_breaker_reason,
-                    u.role AS owner_role, u.status AS owner_status, u.subscription_expires_at AS owner_subscription_expires_at,
-                    mt.name AS template_name, mt.body, mt.parse_mode, mt.label_id,
-                    mt.mode AS template_mode, mt.source_account_id, mt.source_message_id,
-                    mt.source_message_ids_json, mt.source_preview, mt.source_media_type
-             FROM schedule_jobs sj
-             INNER JOIN users u ON u.id = sj.user_id
-             INNER JOIN telegram_accounts ta ON ta.id = sj.telegram_account_id
-             INNER JOIN message_templates mt ON mt.id = sj.message_template_id
-             WHERE sj.status = :status
-               AND u.status = \'active\'
-               AND (u.role = \'super_admin\' OR u.subscription_expires_at IS NULL OR u.subscription_expires_at >= UTC_TIMESTAMP())
-               AND ta.is_active = 1
-               AND ta.is_deleted = 0
-               AND EXISTS (
-                   SELECT 1
-                   FROM schedule_job_groups sjg
-                   INNER JOIN telegram_groups target_group ON target_group.id = sjg.telegram_group_id
-                   WHERE sjg.schedule_job_id = sj.id AND target_group.is_active = 1
-               )
-               AND mt.is_active = 1
-               AND sj.next_run_at IS NOT NULL
-               AND sj.next_run_at <= UTC_TIMESTAMP()
-               AND (sj.dispatch_locked_until IS NULL OR sj.dispatch_locked_until < UTC_TIMESTAMP())
-             ORDER BY sj.next_run_at ASC
-             LIMIT 50',
+            'SELECT * FROM (
+                SELECT sj.*, ta.name AS account_name, ta.phone_number, ta.session_name, ta.session_status,
+                       ta.last_sent_at, ta.cooldown_until, ta.cooldown_reason, ta.is_active AS account_active,
+                       ta.safety_mode, ta.circuit_breaker_until, ta.circuit_breaker_reason,
+                       u.role AS owner_role, u.status AS owner_status, u.subscription_expires_at AS owner_subscription_expires_at,
+                       mt.name AS template_name, mt.body, mt.parse_mode, mt.label_id,
+                       mt.mode AS template_mode, mt.source_account_id, mt.source_message_id,
+                       mt.source_message_ids_json, mt.source_preview, mt.source_media_type,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY sj.telegram_account_id
+                           ORDER BY sj.next_run_at ASC, sj.id ASC
+                       ) AS account_rank
+                FROM schedule_jobs sj
+                INNER JOIN users u ON u.id = sj.user_id
+                INNER JOIN telegram_accounts ta ON ta.id = sj.telegram_account_id
+                INNER JOIN message_templates mt ON mt.id = sj.message_template_id
+                WHERE sj.status = :status
+                  AND u.status = \'active\'
+                  AND (u.role = \'super_admin\' OR u.subscription_expires_at IS NULL OR u.subscription_expires_at >= UTC_TIMESTAMP())
+                  AND ta.is_active = 1
+                  AND ta.is_deleted = 0
+                  AND EXISTS (
+                      SELECT 1
+                      FROM schedule_job_groups sjg
+                      INNER JOIN telegram_groups target_group ON target_group.id = sjg.telegram_group_id
+                      WHERE sjg.schedule_job_id = sj.id AND target_group.is_active = 1
+                  )
+                  AND mt.is_active = 1
+                  AND sj.next_run_at IS NOT NULL
+                  AND sj.next_run_at <= UTC_TIMESTAMP()
+                  AND (sj.dispatch_locked_until IS NULL OR sj.dispatch_locked_until < UTC_TIMESTAMP())
+             ) ranked
+             WHERE ranked.account_rank <= 10
+             ORDER BY ranked.next_run_at ASC, ranked.id ASC
+             LIMIT 100',
             ['status' => 'active']
         );
 
         $results = [];
         $jobsByAccount = [];
+        $jobs = $this->hydrateTargetGroupsBatch($jobs);
 
         foreach ($jobs as $job) {
-            $job = $this->hydrateTargetGroups($job);
             $jobsByAccount[(int) $job['telegram_account_id']][] = $job;
         }
 
         foreach ($jobsByAccount as $accountJobs) {
+            if ($maxRuntimeSeconds !== null && $maxRuntimeSeconds > 0 && (microtime(true) - $startedAt) >= $maxRuntimeSeconds) {
+                break;
+            }
+
             $accountJobs = $this->normalizeAccountQueue($accountJobs, $now);
             $job = $accountJobs[0] ?? null;
 
@@ -191,219 +209,13 @@ class SchedulerService
         string $timezone,
         int $targetCount = 1,
         ?array $account = null
-    ): array
-    {
-        $localNow = new DateTimeImmutable('now', new DateTimeZone($timezone));
-        $cursor = $localNow;
-        $occurrences = [];
-
-        for ($i = 0; $i < 1500; $i++) {
-            $cursor = $this->cron->nextRun($expression, $cursor, $timezone);
-            $occurrences[] = $cursor;
-
-            if ($cursor >= $localNow->modify('+24 hours')) {
-                break;
-            }
-        }
-
-        $runsPerDay = count(array_filter(
-            $occurrences,
-            static fn (DateTimeImmutable $occurrence): bool => $occurrence <= $localNow->modify('+24 hours')
-        )) * max(1, $targetCount);
-        $occurrencesInDay = array_values(array_filter(
-            $occurrences,
-            static fn (DateTimeImmutable $occurrence): bool => $occurrence <= $localNow->modify('+24 hours')
-        ));
-        $maxRunsPerHour = $occurrences !== [] ? max(1, $targetCount) : 0;
-        $windowStart = 0;
-
-        for ($windowEnd = 0, $length = count($occurrencesInDay); $windowEnd < $length; $windowEnd++) {
-            while (
-                $windowStart < $windowEnd
-                && ($occurrencesInDay[$windowEnd]->getTimestamp() - $occurrencesInDay[$windowStart]->getTimestamp()) >= 3600
-            ) {
-                $windowStart++;
-            }
-
-            $maxRunsPerHour = max(
-                $maxRunsPerHour,
-                ($windowEnd - $windowStart + 1) * max(1, $targetCount)
-            );
-        }
-
-        $minGapMinutes = null;
-        for ($i = 1, $length = count($occurrences); $i < $length; $i++) {
-            $gap = (int) floor(($occurrences[$i]->getTimestamp() - $occurrences[$i - 1]->getTimestamp()) / 60);
-            $minGapMinutes = $minGapMinutes === null ? $gap : min($minGapMinutes, $gap);
-        }
-
-        $blockRuns = (int) config('safety.schedule_limits.block_runs_per_day', 48);
-        $highRuns = (int) config('safety.schedule_limits.high_runs_per_day', 24);
-        $warnRuns = (int) config('safety.schedule_limits.warn_runs_per_day', 12);
-        $highGap = (int) config('safety.schedule_limits.high_min_gap_minutes', 30);
-        $warnGap = (int) config('safety.schedule_limits.warn_min_gap_minutes', 60);
-        $policy = $this->safety()->resolvedPolicy($account ?? ['safety_mode' => AccountSafetyPolicyService::MODE_SAFE]);
-        $hourlyLimit = $policy['hourly_limit'];
-        $dailyLimit = $policy['daily_limit'];
-        $policyMinGap = (int) $policy['min_gap_minutes'];
-
-        $risk = 'safe';
-        $message = 'Mật độ lịch gửi đang ở mức an toàn.';
-
-        if ($minGapMinutes !== null && $minGapMinutes < $policyMinGap) {
-            $risk = 'blocked';
-            $message = 'Khoảng cách giữa các lần chạy thấp hơn mức tối thiểu ' . $policyMinGap . ' phút của chế độ account hiện tại.';
-        } elseif (
-            ($hourlyLimit !== null && $maxRunsPerHour > $hourlyLimit)
-            || ($dailyLimit !== null && $runsPerDay > $dailyLimit)
-        ) {
-            $risk = 'blocked';
-            $message = 'Số lượt gửi theo nhóm vượt giới hạn theo giờ hoặc theo ngày của chế độ account hiện tại.';
-        } elseif ($runsPerDay > $blockRuns || ($minGapMinutes !== null && $minGapMinutes < $highGap)) {
-            $risk = 'high';
-            $message = 'Lịch này có mật độ rất cao. Account đang cho phép lưu nhưng cần theo dõi sát cảnh báo từ Telegram.';
-        } elseif ($runsPerDay > $highRuns) {
-            $risk = 'high';
-            $message = 'Lịch gửi khá dày. Hệ thống sẽ tự giới hạn theo account để giảm rủi ro.';
-        } elseif ($runsPerDay > $warnRuns || ($minGapMinutes !== null && $minGapMinutes < $warnGap)) {
-            $risk = 'medium';
-            $message = 'Lịch này tương đối dày. Nên dùng account phụ và tránh lặp nội dung quá giống nhau.';
-        }
-
-        return [
-            'risk' => $risk,
-            'runs_per_day' => $runsPerDay,
-            'max_runs_per_hour' => $maxRunsPerHour,
-            'min_gap_minutes' => $minGapMinutes,
-            'message' => $message,
-            'safety_mode' => (string) $policy['mode'],
-            'safety_mode_label' => $this->safety()->modeLabel((string) $policy['mode']),
-            'policy_min_gap_minutes' => $policyMinGap,
-            'hourly_limit' => $hourlyLimit,
-            'daily_limit' => $dailyLimit,
-        ];
+    ): array {
+        return $this->riskAnalyzer()->analyzeScheduleRisk($expression, $timezone, $targetCount, $account);
     }
 
     public function analyzeAccountScheduleRisk(array $schedules): array
     {
-        $activeSchedules = array_values(array_filter(
-            $schedules,
-            static fn (array $schedule): bool => (string) ($schedule['status'] ?? 'active') === 'active'
-        ));
-
-        $pausedCount = count($schedules) - count($activeSchedules);
-        $policy = $this->safety()->resolvedPolicy($activeSchedules[0] ?? ['safety_mode' => 'safe']);
-        $minGapLimit = (int) $policy['min_gap_minutes'];
-        $hourlyLimit = $policy['hourly_limit'];
-        $dailyLimit = $policy['daily_limit'];
-
-        if ($activeSchedules === []) {
-            return [
-                'risk' => 'safe',
-                'message' => 'Chưa có schedule active nào trên account này.',
-                'active_schedule_count' => 0,
-                'paused_schedule_count' => $pausedCount,
-                'runs_per_day' => 0,
-                'min_gap_minutes' => null,
-                'max_runs_per_hour' => 0,
-                'conflict_pairs' => 0,
-                'same_minute_pairs' => 0,
-                'queue_likely' => false,
-                'safety_mode' => (string) $policy['mode'],
-                'safety_mode_label' => $this->safety()->modeLabel((string) $policy['mode']),
-                'hourly_limit' => $hourlyLimit,
-                'daily_limit' => $dailyLimit,
-                'policy_min_gap_minutes' => $minGapLimit,
-                'next_occurrences' => [],
-            ];
-        }
-
-        $occurrences = $this->collectAccountOccurrences($activeSchedules);
-        $runsPerDay = count($occurrences);
-        $minGapMinutes = null;
-        $conflictPairs = 0;
-        $sameMinutePairs = 0;
-
-        for ($i = 1, $length = count($occurrences); $i < $length; $i++) {
-            $gap = (int) floor(($occurrences[$i]['utc']->getTimestamp() - $occurrences[$i - 1]['utc']->getTimestamp()) / 60);
-            $sameBatch = (string) ($occurrences[$i]['batch_key'] ?? '') !== ''
-                && (string) ($occurrences[$i]['batch_key'] ?? '') === (string) ($occurrences[$i - 1]['batch_key'] ?? '');
-
-            if ($sameBatch) {
-                continue;
-            }
-
-            $minGapMinutes = $minGapMinutes === null ? $gap : min($minGapMinutes, $gap);
-
-            if ($gap < $minGapLimit) {
-                $conflictPairs++;
-            }
-
-            if ($gap === 0) {
-                $sameMinutePairs++;
-            }
-        }
-
-        $maxRunsPerHour = 0;
-        $windowStart = 0;
-        $countOccurrences = count($occurrences);
-
-        for ($windowEnd = 0; $windowEnd < $countOccurrences; $windowEnd++) {
-            while (
-                $windowStart < $windowEnd &&
-                ($occurrences[$windowEnd]['utc']->getTimestamp() - $occurrences[$windowStart]['utc']->getTimestamp()) >= 3600
-            ) {
-                $windowStart++;
-            }
-
-            $maxRunsPerHour = max($maxRunsPerHour, $windowEnd - $windowStart + 1);
-        }
-
-        $queueLikely = ($minGapMinutes !== null && $minGapMinutes < $minGapLimit)
-            || ($hourlyLimit !== null && $maxRunsPerHour > $hourlyLimit)
-            || ($dailyLimit !== null && $runsPerDay > $dailyLimit);
-
-        $risk = 'safe';
-        $message = 'Tổng lịch của account này đang nằm trong giới hạn an toàn.';
-
-        if (
-            $sameMinutePairs > 0
-            || ($hourlyLimit !== null && $maxRunsPerHour > $hourlyLimit)
-            || ($dailyLimit !== null && $runsPerDay > $dailyLimit)
-        ) {
-            $risk = 'high';
-            $message = 'Có dấu hiệu quá tải theo account. Một số lịch có thể bị dời bởi hàng đợi hoặc guard an toàn.';
-        } elseif ($conflictPairs > 0) {
-            $risk = 'medium';
-            $message = 'Một vài mốc giờ đang quá sát nhau trên cùng account. App sẽ phải xếp hàng để giữ khoảng cách an toàn.';
-        }
-
-        return [
-            'risk' => $risk,
-            'message' => $message,
-            'active_schedule_count' => count($activeSchedules),
-            'paused_schedule_count' => $pausedCount,
-            'runs_per_day' => $runsPerDay,
-            'min_gap_minutes' => $minGapMinutes,
-            'max_runs_per_hour' => $maxRunsPerHour,
-            'conflict_pairs' => $conflictPairs,
-            'same_minute_pairs' => $sameMinutePairs,
-            'queue_likely' => $queueLikely,
-            'safety_mode' => (string) $policy['mode'],
-            'safety_mode_label' => $this->safety()->modeLabel((string) $policy['mode']),
-            'hourly_limit' => $hourlyLimit,
-            'daily_limit' => $dailyLimit,
-            'policy_min_gap_minutes' => $minGapLimit,
-            'next_occurrences' => array_map(
-                static fn (array $occurrence): array => [
-                    'label' => $occurrence['local']->format('d/m H:i'),
-                    'group_title' => (string) ($occurrence['group_title'] ?? ''),
-                    'template_name' => (string) ($occurrence['template_name'] ?? ''),
-                    'timezone' => (string) ($occurrence['timezone'] ?? ''),
-                ],
-                array_slice($occurrences, 0, 6)
-            ),
-        ];
+        return $this->riskAnalyzer()->analyzeAccountScheduleRisk($schedules);
     }
 
     public function explainManualDispatchGuard(array $job, ?DateTimeImmutable $now = null): ?array
@@ -491,56 +303,6 @@ class SchedulerService
         if ($token === null || !$this->accountLocks()->refresh($accountId, $token, $leaseSeconds)) {
             throw new RuntimeException('Telegram account đã mất khóa xử lý; dừng lượt gửi để tránh gửi chồng nhau.');
         }
-    }
-
-    private function collectAccountOccurrences(array $schedules): array
-    {
-        $nowUtc = new DateTimeImmutable('now', new DateTimeZone('UTC'));
-        $horizonUtc = $nowUtc->modify('+24 hours');
-        $occurrences = [];
-
-        foreach ($schedules as $schedule) {
-            $expression = trim((string) ($schedule['cron_expression'] ?? ''));
-            $timezone = trim((string) ($schedule['timezone'] ?? 'UTC'));
-
-            if ($expression === '' || $timezone === '') {
-                continue;
-            }
-
-            $cursor = $nowUtc;
-            $targetGroups = is_array($schedule['target_groups'] ?? null) && $schedule['target_groups'] !== []
-                ? $schedule['target_groups']
-                : [['title' => (string) ($schedule['group_title'] ?? '')]];
-
-            for ($i = 0; $i < 120; $i++) {
-                $nextLocal = $this->cron->nextRun($expression, $cursor, $timezone);
-                $nextUtc = $nextLocal->setTimezone(new DateTimeZone('UTC'));
-
-                if ($nextUtc > $horizonUtc) {
-                    break;
-                }
-
-                foreach ($targetGroups as $targetGroup) {
-                    $occurrences[] = [
-                        'utc' => $nextUtc,
-                        'local' => $nextLocal,
-                        'batch_key' => (int) ($schedule['id'] ?? 0) . ':' . $nextUtc->format('Y-m-d H:i:s'),
-                        'group_title' => $targetGroup['title'] ?? null,
-                        'template_name' => $schedule['template_name'] ?? null,
-                        'timezone' => $timezone,
-                    ];
-                }
-
-                $cursor = $nextUtc;
-            }
-        }
-
-        usort(
-            $occurrences,
-            static fn (array $left, array $right): int => $left['utc'] <=> $right['utc']
-        );
-
-        return $occurrences;
     }
 
     private function normalizeAccountQueue(array $jobs, DateTimeImmutable $now): array
@@ -782,26 +544,6 @@ class SchedulerService
                     $this->refreshJobLock((int) $job['id']);
                 }
 
-                if (!$force) {
-                    $volumeGuard = $this->determineVolumeGuard($job, new DateTimeImmutable('now', new DateTimeZone('UTC')));
-                    if ($volumeGuard !== null) {
-                        $retryAt = $volumeGuard['retry_at'];
-                        $retryGuard = $volumeGuard;
-                        $stopReason = 'Bỏ qua nhóm còn lại vì account đã chạm giới hạn an toàn: ' . $volumeGuard['reason'];
-                        $targetResults[] = $this->recordTargetFailure(
-                            $job,
-                            $target,
-                            $runKey,
-                            $messagePreview,
-                            $volumeGuard['reason'],
-                            new DateTimeImmutable('now', new DateTimeZone('UTC')),
-                            $retryingOneTime
-                        );
-                        $hasPreviousTarget = true;
-                        continue;
-                    }
-                }
-
                 $payload = null;
                 $targetError = null;
                 $failureGuard = null;
@@ -835,6 +577,12 @@ class SchedulerService
                         $retryGuard = $failureGuard;
                         $targetError = $failureGuard['reason'] . ' | Chi tiết: ' . $targetError;
                         $stopReason = 'Bỏ qua nhóm còn lại vì Telegram đang giới hạn account: ' . $failureGuard['reason'];
+                    } else {
+                        try {
+                            (new TelegramPostingPermissionService($this->db, $this->telegram))
+                                ->recordSendFailure($target, $exception);
+                        } catch (\Throwable) {
+                        }
                     }
                 }
 
@@ -957,6 +705,90 @@ class SchedulerService
         ];
     }
 
+    private function hydrateTargetGroupsBatch(array $jobs): array
+    {
+        if ($jobs === []) {
+            return [];
+        }
+
+        $scheduleIds = array_values(array_unique(array_map(
+            static fn (array $job): int => (int) $job['id'],
+            $jobs
+        )));
+        $placeholders = [];
+        $bindings = [];
+
+        foreach ($scheduleIds as $index => $scheduleId) {
+            $key = 'schedule_' . $index;
+            $placeholders[] = ':' . $key;
+            $bindings[$key] = $scheduleId;
+        }
+
+        $rows = $this->db->fetchAll(
+            'SELECT sjg.schedule_job_id, tg.id, tg.title, tg.peer_identifier, tg.topic_id, tg.topic_title,
+                    tg.can_post, tg.permission_status, tg.permission_reason, tg.permission_checked_at,
+                    tg.telegram_type, tg.username, tg.member_count, tg.restricted_until, tg.last_seen_at
+             FROM schedule_job_groups sjg
+             INNER JOIN telegram_groups tg ON tg.id = sjg.telegram_group_id
+             WHERE sjg.schedule_job_id IN (' . implode(', ', $placeholders) . ')
+               AND tg.is_active = 1
+             ORDER BY sjg.schedule_job_id ASC, sjg.sort_order ASC, sjg.telegram_group_id ASC',
+            $bindings
+        );
+
+        $targetsBySchedule = [];
+        foreach ($rows as $row) {
+            $scheduleId = (int) $row['schedule_job_id'];
+            $targetsBySchedule[$scheduleId][] = $this->mapTargetGroupRow($row);
+        }
+
+        $legacyIds = [];
+        foreach ($jobs as $job) {
+            $scheduleId = (int) $job['id'];
+            $legacyGroupId = (int) ($job['telegram_group_id'] ?? 0);
+            if (!isset($targetsBySchedule[$scheduleId]) && $legacyGroupId > 0) {
+                $legacyIds[$legacyGroupId] = true;
+            }
+        }
+
+        $legacyById = [];
+        if ($legacyIds !== []) {
+            $legacyPlaceholders = [];
+            $legacyBindings = [];
+            foreach (array_keys($legacyIds) as $index => $groupId) {
+                $key = 'legacy_' . $index;
+                $legacyPlaceholders[] = ':' . $key;
+                $legacyBindings[$key] = $groupId;
+            }
+
+            $legacyRows = $this->db->fetchAll(
+                'SELECT id, title, peer_identifier, topic_id, topic_title,
+                        can_post, permission_status, permission_reason, permission_checked_at,
+                        telegram_type, username, member_count, restricted_until, last_seen_at
+                 FROM telegram_groups
+                 WHERE id IN (' . implode(', ', $legacyPlaceholders) . ') AND is_active = 1',
+                $legacyBindings
+            );
+            foreach ($legacyRows as $legacyRow) {
+                $legacyById[(int) $legacyRow['id']] = $this->mapTargetGroupRow($legacyRow);
+            }
+        }
+
+        foreach ($jobs as &$job) {
+            $scheduleId = (int) $job['id'];
+            if (isset($targetsBySchedule[$scheduleId])) {
+                $job['target_groups'] = $targetsBySchedule[$scheduleId];
+                continue;
+            }
+
+            $legacyGroupId = (int) ($job['telegram_group_id'] ?? 0);
+            $job['target_groups'] = isset($legacyById[$legacyGroupId]) ? [$legacyById[$legacyGroupId]] : [];
+        }
+        unset($job);
+
+        return $jobs;
+    }
+
     private function hydrateTargetGroups(array $job): array
     {
         $targets = $this->db->fetchAll(
@@ -987,7 +819,14 @@ class SchedulerService
             }
         }
 
-        $job['target_groups'] = array_map(static fn (array $target): array => [
+        $job['target_groups'] = array_map(fn (array $target): array => $this->mapTargetGroupRow($target), $targets);
+
+        return $job;
+    }
+
+    private function mapTargetGroupRow(array $target): array
+    {
+        return [
             'id' => (int) $target['id'],
             'title' => (string) $target['title'],
             'peer_identifier' => (string) $target['peer_identifier'],
@@ -1002,9 +841,7 @@ class SchedulerService
             'member_count' => $target['member_count'] ?? null,
             'restricted_until' => $target['restricted_until'] ?? null,
             'last_seen_at' => $target['last_seen_at'] ?? null,
-        ], $targets);
-
-        return $job;
+        ];
     }
 
     private function targetGroupSummary(array $job): string
@@ -1244,9 +1081,9 @@ class SchedulerService
         }
 
         $guardCode = (string) ($guard['code'] ?? 'guarded');
-        $this->db->transaction(function (Database $db) use ($job, $targets, $reason, $now, $nextRunAt, $guardCode, $queuedOccurrenceAt): void {
+        $safetySnapshot = $this->safety()->usageSnapshot($job);
+        $this->db->transaction(function (Database $db) use ($job, $targets, $reason, $now, $nextRunAt, $guardCode, $queuedOccurrenceAt, $safetySnapshot): void {
             foreach ($targets as $target) {
-                $safetySnapshot = $this->safety()->usageSnapshot($job);
                 $db->insert('dispatch_logs', [
                     'user_id' => (int) $job['user_id'],
                     'schedule_job_id' => (int) $job['id'],
@@ -1424,25 +1261,6 @@ class SchedulerService
         ];
     }
 
-    private function successWindow(int $accountId, string $intervalSql): array
-    {
-        $row = $this->db->fetch(
-            "SELECT COUNT(*) AS aggregate, MIN(sent_at) AS oldest_sent_at
-             FROM dispatch_logs
-             WHERE telegram_account_id = :account_id
-               AND status = 'success'
-               AND sent_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$intervalSql})",
-            ['account_id' => $accountId]
-        );
-
-        return [
-            'count' => (int) ($row['aggregate'] ?? 0),
-            'oldest_at' => isset($row['oldest_sent_at']) && $row['oldest_sent_at'] !== null
-                ? new DateTimeImmutable((string) $row['oldest_sent_at'], new DateTimeZone('UTC'))
-                : null,
-        ];
-    }
-
     private function buildPostSendCooldown(DateTimeImmutable $now): DateTimeImmutable
     {
         $min = (int) config('safety.account_limits.post_send_jitter_seconds_min', 20);
@@ -1527,5 +1345,10 @@ class SchedulerService
     private function accountLocks(): TelegramAccountLockService
     {
         return $this->accountLockService ??= new TelegramAccountLockService($this->db);
+    }
+
+    private function riskAnalyzer(): ScheduleRiskAnalyzer
+    {
+        return $this->riskAnalyzer ??= new ScheduleRiskAnalyzer($this->cron, $this->safety());
     }
 }

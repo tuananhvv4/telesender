@@ -23,8 +23,8 @@ $workerLabels = [
     <div class="tc-metric-grid tc-metric-grid-4">
         <article class="tc-metric-card"><span class="tc-metric-icon blue"><i class="fa-solid fa-rotate"></i></span><div><strong><?= e((string) ($workerSummary['active_count'] ?? 0)) ?></strong><span>Đang chạy</span></div></article>
         <article class="tc-metric-card"><span class="tc-metric-icon cyan"><i class="fa-regular fa-clock"></i></span><div><strong><?= e((string) ($workerSummary['runs_24h'] ?? 0)) ?></strong><span>Lượt chạy 24 giờ</span></div></article>
-        <article class="tc-metric-card"><span class="tc-metric-icon green"><i class="fa-solid fa-circle-check"></i></span><div><strong><?= e(number_format((int) ($workerSummary['success_total'] ?? 0))) ?></strong><span>Đã xử lý thành công</span></div></article>
-        <article class="tc-metric-card"><span class="tc-metric-icon red"><i class="fa-solid fa-triangle-exclamation"></i></span><div><strong><?= e(number_format((int) ($workerSummary['failed_total'] ?? 0))) ?></strong><span>Lỗi ghi nhận</span></div></article>
+        <article class="tc-metric-card"><span class="tc-metric-icon green"><i class="fa-solid fa-circle-check"></i></span><div><strong><?= e(number_format((int) ($workerSummary['success_total'] ?? 0))) ?></strong><span>Thành công (24 giờ)</span></div></article>
+        <article class="tc-metric-card"><span class="tc-metric-icon red"><i class="fa-solid fa-triangle-exclamation"></i></span><div><strong><?= e(number_format((int) ($workerSummary['failed_total'] ?? 0))) ?></strong><span>Lỗi ghi nhận (24 giờ)</span></div></article>
     </div>
 
     <section class="panel listing-panel tc-list-panel">

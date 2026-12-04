@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Controller;
 use App\Core\Request;
 use App\Core\CronExpression;
+use App\Core\Session;
 use App\Models\AccountSafetyPolicyEvent;
 use App\Models\TelegramAccount;
 use App\Services\AccountSafetyPolicyService;
@@ -28,6 +29,7 @@ class TelegramAccountController extends Controller
         $this->accounts->cleanupAbandonedQrLogins($userId);
         $result = $this->accounts->paginateForUser($userId, (int) $request->query('page', 1), pagination_per_page(20));
         $policy = new AccountSafetyPolicyService(app()->db(), new CronExpression());
+        $policy->preloadUsage(array_column($result['items'], 'id'));
         $result['items'] = array_map(static function (array $account) use ($policy): array {
             $account['safety'] = $policy->statusForAccount($account);
             return $account;
@@ -186,6 +188,8 @@ class TelegramAccountController extends Controller
             ['id' => $accountId, 'user_id' => $userId]
         );
 
+        Session::close();
+
         try {
             $result = $this->telegram->startQrLogin($account ?? []);
             if (($result['status'] ?? '') === 'active') {
@@ -230,6 +234,8 @@ class TelegramAccountController extends Controller
             ]);
         }
 
+        Session::close();
+
         try {
             $result = $this->telegram->pollQrLogin($account);
         } catch (\Throwable $exception) {
@@ -262,6 +268,8 @@ class TelegramAccountController extends Controller
         if ($password === '') {
             $this->jsonError('Bạn cần nhập mật khẩu 2FA.');
         }
+
+        Session::close();
 
         try {
             $result = $this->telegram->completeQrPassword($account, $password);

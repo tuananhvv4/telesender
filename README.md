@@ -169,9 +169,18 @@ Nếu dùng hộp thư super admin, cấu hình thêm cron độc lập mỗi ph
 
 ## Gợi ý cron ngoài hệ thống
 
+### Cách 1: Chạy trực tiếp qua CLI (khuyến nghị cho VPS / server riêng, không bị giới hạn HTTP timeout)
+
 ```cron
-* * * * * curl -fsS "https://your-domain.com/cron/run?token=YOUR_CRON_TOKEN" >/dev/null
-* * * * * curl -fsS "https://your-domain.com/cron/inbox-sync?token=YOUR_CRON_TOKEN" >/dev/null
+* * * * * php /path/to/tele_sender/bin/cron-dispatch.php >/dev/null
+* * * * * php /path/to/tele_sender/bin/cron-inbox.php >/dev/null
+```
+
+### Cách 2: Gọi qua HTTP (dùng header `Authorization: Bearer` để tránh lộ token trong URL/access log)
+
+```cron
+* * * * * curl -fsS -H "Authorization: Bearer YOUR_CRON_TOKEN" "https://your-domain.com/cron/run" >/dev/null
+* * * * * curl -fsS -H "Authorization: Bearer YOUR_CRON_TOKEN" "https://your-domain.com/cron/inbox-sync" >/dev/null
 ```
 
 ## Bảo mật

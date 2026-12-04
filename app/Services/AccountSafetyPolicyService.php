@@ -19,6 +19,9 @@ class AccountSafetyPolicyService
 
     private ?array $settings = null;
 
+    /** @var array<int, array<string, mixed>> */
+    private array $preloadedUsage = [];
+
     public function __construct(
         private readonly Database $db,
         private readonly CronExpression $cron = new CronExpression()
@@ -92,16 +95,110 @@ class AccountSafetyPolicyService
         ]);
     }
 
+    public function preloadUsage(array $accountIds): void
+    {
+        $missing = [];
+        foreach ($accountIds as $id) {
+            $accountId = (int) $id;
+            if ($accountId > 0 && !isset($this->preloadedUsage[$accountId])) {
+                $missing[$accountId] = true;
+            }
+        }
+
+        if ($missing === []) {
+            return;
+        }
+
+        $ids = array_keys($missing);
+        foreach ($ids as $accountId) {
+            $this->preloadedUsage[$accountId] = [
+                'hourly_count' => 0,
+                'hourly_oldest_at' => null,
+                'daily_count' => 0,
+                'daily_oldest_at' => null,
+            ];
+        }
+
+        $placeholders = [];
+        $bindings = [];
+        foreach ($ids as $index => $accountId) {
+            $key = 'acc_' . $index;
+            $placeholders[] = ':' . $key;
+            $bindings[$key] = $accountId;
+        }
+
+        $rows = $this->db->fetchAll(
+            "SELECT
+                telegram_account_id,
+                COUNT(*) AS daily_count,
+                MIN(sent_at) AS daily_oldest_at,
+                COALESCE(SUM(sent_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR)), 0) AS hourly_count,
+                MIN(CASE WHEN sent_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR) THEN sent_at ELSE NULL END) AS hourly_oldest_at
+             FROM dispatch_logs
+             WHERE telegram_account_id IN (" . implode(', ', $placeholders) . ")
+               AND status = 'success'
+               AND sent_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY)
+             GROUP BY telegram_account_id",
+            $bindings
+        );
+
+        foreach ($rows as $row) {
+            $accountId = (int) ($row['telegram_account_id'] ?? 0);
+            if ($accountId <= 0) {
+                continue;
+            }
+
+            $this->preloadedUsage[$accountId] = [
+                'hourly_count' => (int) ($row['hourly_count'] ?? 0),
+                'hourly_oldest_at' => !empty($row['hourly_oldest_at'])
+                    ? new DateTimeImmutable((string) $row['hourly_oldest_at'], new DateTimeZone('UTC'))
+                    : null,
+                'daily_count' => (int) ($row['daily_count'] ?? 0),
+                'daily_oldest_at' => !empty($row['daily_oldest_at'])
+                    ? new DateTimeImmutable((string) $row['daily_oldest_at'], new DateTimeZone('UTC'))
+                    : null,
+            ];
+        }
+    }
+
+    public function clearUsageCache(?int $accountId = null): void
+    {
+        if ($accountId === null) {
+            $this->preloadedUsage = [];
+            return;
+        }
+
+        unset($this->preloadedUsage[$accountId]);
+    }
+
     public function usage(int $accountId): array
     {
-        $hourly = $this->successWindow($accountId, '1 HOUR');
-        $daily = $this->successWindow($accountId, '1 DAY');
+        if (isset($this->preloadedUsage[$accountId])) {
+            return $this->preloadedUsage[$accountId];
+        }
+
+        $row = $this->db->fetch(
+            "SELECT
+                COUNT(*) AS daily_count,
+                MIN(sent_at) AS daily_oldest_at,
+                COALESCE(SUM(sent_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR)), 0) AS hourly_count,
+                MIN(CASE WHEN sent_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR) THEN sent_at ELSE NULL END) AS hourly_oldest_at
+             FROM dispatch_logs
+             WHERE telegram_account_id = :account_id
+               AND status = 'success'
+               AND sent_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY)",
+            ['account_id' => $accountId]
+        ) ?? [];
 
         return [
-            'hourly_count' => $hourly['count'],
-            'hourly_oldest_at' => $hourly['oldest_at'],
-            'daily_count' => $daily['count'],
-            'daily_oldest_at' => $daily['oldest_at'],
+            'hourly_count' => (int) ($row['hourly_count'] ?? 0),
+            'hourly_oldest_at' => !empty($row['hourly_oldest_at'])
+                ? new DateTimeImmutable((string) $row['hourly_oldest_at'], new DateTimeZone('UTC'))
+                : null,
+            'daily_count' => (int) ($row['daily_count'] ?? 0),
+            'daily_oldest_at' => !empty($row['daily_oldest_at'])
+                ? new DateTimeImmutable((string) $row['daily_oldest_at'], new DateTimeZone('UTC'))
+                : null,
         ];
     }
 
@@ -551,25 +648,6 @@ class AccountSafetyPolicyService
         }
 
         return ['updated_count' => count($slots)];
-    }
-
-    private function successWindow(int $accountId, string $intervalSql): array
-    {
-        $row = $this->db->fetch(
-            "SELECT COUNT(*) AS aggregate, MIN(sent_at) AS oldest_sent_at
-             FROM dispatch_logs
-             WHERE telegram_account_id = :account_id
-               AND status = 'success'
-               AND sent_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$intervalSql})",
-            ['account_id' => $accountId]
-        );
-
-        return [
-            'count' => (int) ($row['aggregate'] ?? 0),
-            'oldest_at' => isset($row['oldest_sent_at']) && $row['oldest_sent_at'] !== null
-                ? new DateTimeImmutable((string) $row['oldest_sent_at'], new DateTimeZone('UTC'))
-                : null,
-        ];
     }
 
     private function settings(): array

@@ -5,17 +5,26 @@ declare(strict_types=1);
 namespace App\Services;
 
 use danog\MadelineProto\API as MadelineProtoApi;
+use danog\MadelineProto\Logger as MadelineProtoLogger;
 use danog\MadelineProto\ParseMode;
 use danog\MadelineProto\RichParseMode;
 use danog\MadelineProto\RPCError\RateLimitError;
+use danog\MadelineProto\Settings;
 use RuntimeException;
-use danog\MadelineProto\Settings\AppInfo;
 use danog\MadelineProto\API;
 use danog\MadelineProto\Tools;
 use Amp\CancelledException;
 
 class TelegramService
 {
+    /** @var array<string, object> */
+    private array $clients = [];
+
+    /** @var array<string, bool> */
+    private array $startedClients = [];
+
+    /** @var array<string, bool> */
+    private array $verifiedSavedMessages = [];
     public function startQrLogin(array $account): array
     {
         $api = $this->client($account);
@@ -171,8 +180,7 @@ class TelegramService
         ?int $topicId = null
     ): array
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
 
         $replyToTopicId = $topicId !== null && $topicId > 1 ? $topicId : null;
 
@@ -217,8 +225,7 @@ class TelegramService
         array $messageIds,
         ?int $topicId = null
     ): array {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
         $messageIds = array_values(array_unique(array_filter(
             array_map('intval', $messageIds),
             static fn (int $id): bool => $id > 0
@@ -228,34 +235,48 @@ class TelegramService
             throw new RuntimeException('Mẫu forward không còn message nguồn hợp lệ.');
         }
 
-        $source = $api->messages->getMessages(
-            id: array_map(static fn (int $id): array => ['_' => 'inputMessageID', 'id' => $id], $messageIds)
-        );
-        $availableIds = [];
-        foreach ((array) ($source['messages'] ?? []) as $message) {
-            if (is_array($message) && ($message['_'] ?? '') !== 'messageEmpty' && isset($message['id'])) {
-                $availableIds[] = (int) $message['id'];
-            }
-        }
+        $sortedIds = $messageIds;
+        sort($sortedIds);
+        $cacheKey = $this->getSessionFile($account) . ':' . implode(',', $sortedIds);
 
-        sort($messageIds);
-        sort($availableIds);
-        if ($availableIds !== $messageIds) {
-            throw new RuntimeException('Tin nhắn nguồn trong Saved Messages đã bị xóa hoặc không còn truy cập được.');
+        if (empty($this->verifiedSavedMessages[$cacheKey])) {
+            $source = $api->messages->getMessages(
+                id: array_map(static fn (int $id): array => ['_' => 'inputMessageID', 'id' => $id], $messageIds)
+            );
+            $availableIds = [];
+            foreach ((array) ($source['messages'] ?? []) as $message) {
+                if (is_array($message) && ($message['_'] ?? '') !== 'messageEmpty' && isset($message['id'])) {
+                    $availableIds[] = (int) $message['id'];
+                }
+            }
+
+            sort($availableIds);
+            if ($availableIds !== $sortedIds) {
+                throw new RuntimeException('Tin nhắn nguồn trong Saved Messages đã bị xóa hoặc không còn truy cập được.');
+            }
+
+            $this->verifiedSavedMessages[$cacheKey] = true;
         }
 
         $topMessageId = $topicId !== null && $topicId > 1 ? $topicId : null;
-        $result = $api->messages->forwardMessages(
-            from_peer: 'me',
-            id: $messageIds,
-            random_id: array_map(
-                static fn (): int => random_int(1, PHP_INT_MAX),
-                $messageIds
-            ),
-            to_peer: $peer,
-            top_msg_id: $topMessageId,
-            drop_author: false
-        );
+        try {
+            $result = $api->messages->forwardMessages(
+                from_peer: 'me',
+                id: $messageIds,
+                random_id: array_map(
+                    static fn (): int => random_int(1, PHP_INT_MAX),
+                    $messageIds
+                ),
+                to_peer: $peer,
+                top_msg_id: $topMessageId,
+                drop_author: false
+            );
+        } catch (\Throwable $exception) {
+            if (str_contains(strtoupper($exception->getMessage()), 'MESSAGE_ID_INVALID')) {
+                unset($this->verifiedSavedMessages[$cacheKey]);
+            }
+            throw $exception;
+        }
 
         return is_array($result) ? $result : ['result' => $result];
     }
@@ -267,8 +288,7 @@ class TelegramService
 
     public function getSavedMessagesByIds(array $account, array $messageIds): array
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
         $messageIds = array_values(array_unique(array_filter(array_map('intval', $messageIds))));
         $result = $api->messages->getMessages(
             id: array_map(static fn (int $id): array => ['_' => 'inputMessageID', 'id' => $id], $messageIds)
@@ -279,8 +299,7 @@ class TelegramService
 
     public function inspectPostingPermission(array $account, string $peer, ?int $topicId = null): array
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
 
         try {
             $info = $api->getInfo($peer);
@@ -346,8 +365,7 @@ class TelegramService
 
     public function getForumTopics(array $account, string $peer): array
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
 
         $result = $api->messages->getForumTopics(
             peer: $peer,
@@ -383,8 +401,7 @@ class TelegramService
 
     public function getAvailableGroups(array $account): array
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
 
         $dialogs = $api->getFullDialogs();
         $groups = [];
@@ -466,8 +483,7 @@ class TelegramService
 
     public function getDialogsPage(array $account, int $limit = 100): array
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
 
         $result = $api->messages->getDialogs(
             exclude_pinned: false,
@@ -505,8 +521,7 @@ class TelegramService
 
     public function getHistoryPage(array $account, string $peer, int $offsetId = 0, int $limit = 40): array
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
 
         $result = $api->messages->getHistory(
             peer: $peer,
@@ -526,8 +541,7 @@ class TelegramService
 
     public function getInboxForumTopics(array $account, string $peer, int $limit = 100): array
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
 
         $result = $api->messages->getForumTopics(
             peer: $peer,
@@ -568,8 +582,7 @@ class TelegramService
         int $offsetId = 0,
         int $limit = 40
     ): array {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
 
         $result = $api->messages->getReplies(
             peer: $peer,
@@ -596,15 +609,13 @@ class TelegramService
         string $mimeType
     ): void
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
         $api->downloadToBrowser($fileId, null, $size, $fileName, $mimeType);
     }
 
     public function resolveInboxPeerIdentities(array $account, array $peerIdentifiers): array
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
         $limit = max(1, (int) config('inbox.identity_lookup_limit', 120));
         $identities = [];
 
@@ -661,8 +672,7 @@ class TelegramService
 
     public function downloadCustomEmojiPreview(array $account, string $emojiIdentifier, string $targetPath): array
     {
-        $api = $this->client($account);
-        $api->start();
+        $api = $this->startedClient($account);
 
         $result = $api->messages->getCustomEmojiDocuments(
             document_id: [(int) $emojiIdentifier]
@@ -757,6 +767,24 @@ class TelegramService
         return storage_path('telegram/' . $account['session_name'] . '.madeline');
     }
 
+    private function startedClient(array $account): object
+    {
+        $sessionFile = $this->getSessionFile($account);
+        $api = $this->client($account);
+
+        if (empty($this->startedClients[$sessionFile])) {
+            try {
+                $api->start();
+                $this->startedClients[$sessionFile] = true;
+            } catch (\Throwable $exception) {
+                unset($this->clients[$sessionFile], $this->startedClients[$sessionFile]);
+                throw $exception;
+            }
+        }
+
+        return $api;
+    }
+
     private function client(array $account): object
     {
         $this->bootstrapMadeline();
@@ -769,11 +797,27 @@ class TelegramService
         }
 
         $sessionFile = $this->getSessionFile($account);
-        $settings = (new AppInfo())
+        if (isset($this->clients[$sessionFile])) {
+            return $this->clients[$sessionFile];
+        }
+
+        $logDir = storage_path('logs');
+        if (!is_dir($logDir)) {
+            @mkdir($logDir, 0775, true);
+        }
+
+        $settings = new Settings();
+        $settings->getAppInfo()
             ->setApiId((int) $apiId)
             ->setApiHash((string) $apiHash);
+        $settings->getLogger()
+            ->setType(MadelineProtoLogger::FILE_LOGGER)
+            ->setExtra($logDir . DIRECTORY_SEPARATOR . 'madelineproto.log')
+            ->setLevel((bool) config('app.debug', false) ? MadelineProtoLogger::VERBOSE : MadelineProtoLogger::NOTICE)
+            ->setMaxSize(25 * 1024 * 1024);
+        $settings->getFiles()->setSandboxDownloads(true);
 
-        return new MadelineProtoApi($sessionFile, $settings);
+        return $this->clients[$sessionFile] = new MadelineProtoApi($sessionFile, $settings);
     }
 
     private function bootstrapMadeline(): void

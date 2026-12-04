@@ -2,7 +2,10 @@
   "name": "tele-sender-frontend",
   "private": true,
   "scripts": {
-    "build:editor": "esbuild resources/js/telegram-template-editor.js --bundle --format=iife --target=es2020 --minify --outfile=public/assets/telegram-template-editor.js"
+    "build:editor": "esbuild resources/js/telegram-template-editor.js --bundle --format=iife --target=es2020 --minify --outfile=public/assets/telegram-template-editor.js",
+    "build:shell": "esbuild resources/js/app-shell.js --bundle --format=iife --target=es2020 --minify --outfile=public/assets/app-shell.js",
+    "build:css": "esbuild public/assets/app.css --minify --outfile=public/assets/app.min.css && esbuild public/assets/telecampaign-theme.css --minify --outfile=public/assets/telecampaign-theme.min.css && esbuild public/assets/telegram-qr.css --minify --outfile=public/assets/telegram-qr.min.css",
+    "build": "npm run build:editor && npm run build:shell && npm run build:css"
   },
   "dependencies": {
     "@tiptap/core": "3.31.3",

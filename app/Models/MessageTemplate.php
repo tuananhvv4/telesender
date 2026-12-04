@@ -50,13 +50,16 @@ class MessageTemplate extends Model
         $query = trim($query);
 
         if ($query !== '') {
-            $bindings['search'] = '%' . $query . '%';
+            $searchValue = '%' . $query . '%';
+            for ($i = 1; $i <= 5; $i++) {
+                $bindings['search_' . $i] = $searchValue;
+            }
             $searchSql = ' AND (
-                mt.name LIKE :search
-                OR mt.body LIKE :search
-                OR mt.parse_mode LIKE :search
-                OR ml.name LIKE :search
-                OR ml.slug LIKE :search
+                mt.name LIKE :search_1
+                OR mt.body LIKE :search_2
+                OR mt.parse_mode LIKE :search_3
+                OR ml.name LIKE :search_4
+                OR ml.slug LIKE :search_5
             )';
         }
 

@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Controller;
 use App\Core\Request;
 use App\Core\Response;
+use App\Core\Session;
 use App\Models\TelegramAccount;
 use App\Models\TelegramGroup;
 use App\Models\ScheduleJob;
@@ -140,6 +141,7 @@ class TelegramGroupController extends Controller
         }
 
         $account = $this->ownedAccount($accountId, $userId);
+        Session::close();
 
         try {
             $this->ensureReadyAccountSession($account);
@@ -181,6 +183,7 @@ class TelegramGroupController extends Controller
         }
 
         $account = $this->ownedAccount($accountId, $userId);
+        Session::close();
 
         try {
             $this->ensureReadyAccountSession($account);

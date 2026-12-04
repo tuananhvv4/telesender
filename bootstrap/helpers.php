@@ -84,8 +84,13 @@ if (!function_exists('asset')) {
             $fullPath = public_path('assets/' . $normalizedPath);
 
             if (is_file($fullPath)) {
-                $hash = md5_file($fullPath);
-                $versionCache[$normalizedPath] = $hash !== false ? substr($hash, 0, 10) : (string) filemtime($fullPath);
+                $mtime = filemtime($fullPath);
+                $size = filesize($fullPath);
+                $versionCache[$normalizedPath] = substr(
+                    sha1(($mtime !== false ? (string) $mtime : '0') . ':' . ($size !== false ? (string) $size : '0')),
+                    0,
+                    10
+                );
             } else {
                 $versionCache[$normalizedPath] = null;
             }
@@ -114,6 +119,13 @@ if (!function_exists('app_asset_version')) {
      */
     function app_asset_version(): string
     {
+        static $cachedVersions = [];
+        $forcedVersion = trim((string) env('APP_ASSET_VERSION', ''));
+
+        if (isset($cachedVersions[$forcedVersion])) {
+            return $cachedVersions[$forcedVersion];
+        }
+
         $hasher = hash_init('sha256');
         $assetRoot = public_path('assets');
         $files = [];
@@ -129,23 +141,22 @@ if (!function_exists('app_asset_version')) {
                 }
 
                 $relativePath = str_replace(DIRECTORY_SEPARATOR, '/', substr($file->getPathname(), strlen($assetRoot) + 1));
-                $files[$relativePath] = $file->getPathname();
+                $files[$relativePath] = $file->getMTime() . ':' . $file->getSize();
             }
         }
 
         ksort($files);
 
-        foreach ($files as $relativePath => $filePath) {
+        foreach ($files as $relativePath => $fingerprint) {
             hash_update($hasher, $relativePath . "\0");
-            hash_update($hasher, (string) (md5_file($filePath) ?: ''));
+            hash_update($hasher, $fingerprint . "\0");
         }
 
-        $forcedVersion = trim((string) env('APP_ASSET_VERSION', ''));
         if ($forcedVersion !== '') {
             hash_update($hasher, "forced\0" . $forcedVersion);
         }
 
-        return hash_final($hasher);
+        return $cachedVersions[$forcedVersion] = hash_final($hasher);
     }
 }
 
@@ -275,7 +286,8 @@ if (!function_exists('support_contact_href')) {
         }
 
         if (filter_var($value, FILTER_VALIDATE_URL)) {
-            return $value;
+            $scheme = strtolower((string) parse_url($value, PHP_URL_SCHEME));
+            return in_array($scheme, ['http', 'https'], true) ? $value : null;
         }
 
         if (preg_match('/^\+?[0-9][0-9\s\-\(\)]*$/', $value) === 1) {

@@ -5,68 +5,34 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Controller;
-use App\Core\CronExpression;
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\CronRunnerService;
 use App\Services\MigrationService;
-use App\Services\SchedulerService;
-use App\Services\TelegramService;
-use App\Services\AccountSafetyPolicyService;
-use App\Services\NotificationService;
-use App\Services\TelegramAccountLockService;
-use App\Services\TelegramInboxSyncService;
-use App\Services\TelegramMessageNormalizer;
-use App\Services\WorkerRunService;
-use Throwable;
 
 class SystemController extends Controller
 {
     public function cron(Request $request): void
     {
-        $this->guardToken((string) $request->query('token'), (string) config('services.tokens.cron'));
+        $this->guardToken($this->extractToken($request), (string) config('services.tokens.cron'));
 
         if (function_exists('set_time_limit')) {
             @set_time_limit(0);
         }
 
-        $monitor = new WorkerRunService(app()->db());
-        $run = $monitor->start(WorkerRunService::DELIVERY);
+        $maxRuntime = max(10, (int) config('safety.http_cron_runtime_seconds', 45));
+        $results = (new CronRunnerService(app()->db()))->runDelivery($maxRuntime);
 
-        try {
-            $service = new SchedulerService(app()->db(), new TelegramService(), new CronExpression());
-            $results = $service->dispatchDueJobs();
-            $policy = new AccountSafetyPolicyService(app()->db(), new CronExpression());
-            $policy->cleanupExpired();
-            (new NotificationService(app()->db()))->cleanupExpired($policy->auditRetentionDays());
-            $successCount = array_sum(array_map(
-                static fn (array $result): int => (int) ($result['success_count'] ?? 0),
-                $results
-            ));
-            $targetCount = array_sum(array_map(
-                static fn (array $result): int => (int) ($result['target_count'] ?? 0),
-                $results
-            ));
-            $monitor->finish($run, [
-                'processed' => $targetCount,
-                'success' => $successCount,
-                'failed' => max(0, $targetCount - $successCount),
-                'retry' => count(array_filter($results, static fn (array $result): bool => !empty($result['next_run_at']) && (string) ($result['status'] ?? '') !== 'success')),
-            ], $results);
-
-            Response::json([
-                'ok' => true,
-                'executed_at' => gmdate(DATE_ATOM),
-                'results' => $results,
-            ]);
-        } catch (Throwable $exception) {
-            $monitor->finish($run, ['processed' => 0, 'success' => 0, 'failed' => 1, 'retry' => 0], [], $exception);
-            throw $exception;
-        }
+        Response::json([
+            'ok' => true,
+            'executed_at' => gmdate(DATE_ATOM),
+            'results' => $results,
+        ]);
     }
 
     public function migrate(Request $request): void
     {
-        $this->guardToken((string) $request->query('token'), (string) config('services.tokens.migrate'));
+        $this->guardToken($this->extractToken($request), (string) config('services.tokens.migrate'));
         $version = $request->query('version');
 
         $service = new MigrationService(app()->db()->pdo());
@@ -79,39 +45,19 @@ class SystemController extends Controller
 
     public function inboxCron(Request $request): void
     {
-        $this->guardToken((string) $request->query('token'), (string) config('services.tokens.cron'));
+        $this->guardToken($this->extractToken($request), (string) config('services.tokens.cron'));
 
         if (function_exists('set_time_limit')) {
             @set_time_limit(0);
         }
 
-        $monitor = new WorkerRunService(app()->db());
-        $run = $monitor->start(WorkerRunService::INBOX);
+        $results = (new CronRunnerService(app()->db()))->runInbox();
 
-        try {
-            $service = new TelegramInboxSyncService(
-                app()->db(),
-                new TelegramService(),
-                new TelegramMessageNormalizer(),
-                new TelegramAccountLockService(app()->db())
-            );
-            $results = $service->run();
-            $monitor->finish($run, [
-                'processed' => (int) ($results['processed'] ?? 0),
-                'success' => (int) ($results['completed'] ?? 0),
-                'failed' => count((array) ($results['errors'] ?? [])),
-                'retry' => (int) ($results['rescheduled'] ?? 0),
-            ], $results);
-
-            Response::json([
-                'ok' => true,
-                'executed_at' => gmdate(DATE_ATOM),
-                'results' => $results,
-            ]);
-        } catch (Throwable $exception) {
-            $monitor->finish($run, ['processed' => 0, 'success' => 0, 'failed' => 1, 'retry' => 0], [], $exception);
-            throw $exception;
-        }
+        Response::json([
+            'ok' => true,
+            'executed_at' => gmdate(DATE_ATOM),
+            'results' => $results,
+        ]);
     }
 
     public function health(Request $request): void
@@ -133,6 +79,23 @@ class SystemController extends Controller
             'ok' => true,
             'version' => app_asset_version(),
         ]);
+    }
+
+    private function extractToken(Request $request): string
+    {
+        $authorization = trim((string) $request->header('Authorization', ''));
+        if (stripos($authorization, 'Bearer ') === 0) {
+            return trim(substr($authorization, 7));
+        }
+
+        foreach (['X-System-Token', 'X-Cron-Token'] as $headerName) {
+            $headerToken = trim((string) $request->header($headerName, ''));
+            if ($headerToken !== '') {
+                return $headerToken;
+            }
+        }
+
+        return (string) $request->query('token', '');
     }
 
     private function guardToken(string $provided, string $expected): void

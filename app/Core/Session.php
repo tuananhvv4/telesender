@@ -12,9 +12,39 @@ class Session
             return;
         }
 
+        $savePath = storage_path('sessions');
+        if (!is_dir($savePath)) {
+            @mkdir($savePath, 0775, true);
+        }
+
+        if (!headers_sent()) {
+            $https = strtolower((string) ($_SERVER['HTTPS'] ?? ''));
+            $forwardedProto = strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
+            $appUrl = strtolower((string) config('app.url', ''));
+            $isSecure = ($https !== '' && $https !== 'off')
+                || $forwardedProto === 'https'
+                || str_starts_with($appUrl, 'https://');
+
+            session_set_cookie_params([
+                'lifetime' => 0,
+                'path' => '/',
+                'domain' => '',
+                'secure' => $isSecure,
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
+        }
+
         session_name($sessionName);
-        session_save_path(storage_path('sessions'));
+        session_save_path($savePath);
         session_start();
+    }
+
+    public static function close(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
     }
 
     public static function put(string $key, mixed $value): void
@@ -78,6 +108,24 @@ class Session
     public static function destroy(): void
     {
         $_SESSION = [];
+
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return;
+        }
+
+        if (ini_get('session.use_cookies') && !headers_sent()) {
+            $params = session_get_cookie_params();
+            setcookie(
+                session_name(),
+                '',
+                time() - 42000,
+                $params['path'],
+                $params['domain'],
+                (bool) $params['secure'],
+                (bool) $params['httponly']
+            );
+        }
+
         session_destroy();
     }
 }

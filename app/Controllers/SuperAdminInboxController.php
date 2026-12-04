@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Core\Controller;
 use App\Core\Request;
+use App\Core\Session;
 use App\Services\TelegramAccountLockService;
 use App\Services\TelegramInboxMediaService;
 use App\Services\TelegramInboxService;
@@ -69,6 +70,7 @@ class SuperAdminInboxController extends Controller
 
     public function syncAccount(Request $request): void
     {
+        Session::close();
         $jobKey = $this->inbox->enqueueAccountSync((int) $request->input('account_id'));
         $result = $this->syncRunner()->runJob($jobKey);
         $job = $this->inbox->syncJobStatus($jobKey);
@@ -77,6 +79,7 @@ class SuperAdminInboxController extends Controller
 
     public function syncDialog(Request $request): void
     {
+        Session::close();
         $topicId = (int) $request->input('topic_id', 0);
         $jobKey = $this->inbox->enqueueDialogSync(
             (int) $request->input('dialog_id'),
@@ -89,6 +92,7 @@ class SuperAdminInboxController extends Controller
 
     public function loadOlder(Request $request): void
     {
+        Session::close();
         $jobKey = $this->inbox->enqueueOlder(
             (int) $request->input('dialog_id'),
             (int) $request->input('before_message_id'),

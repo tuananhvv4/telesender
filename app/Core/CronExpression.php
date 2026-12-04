@@ -10,6 +10,9 @@ use InvalidArgumentException;
 
 class CronExpression
 {
+    /** @var array<string, array<int, array<string, mixed>>> */
+    private array $parsedCache = [];
+
     public function isDue(string $expression, DateTimeImmutable $date): bool
     {
         foreach ($this->parseMany($expression) as $parts) {
@@ -42,26 +45,96 @@ class CronExpression
 
     private function nextRunForParts(array $parts, DateTimeImmutable $after, DateTimeZone $timezone): DateTimeImmutable
     {
-        $candidate = $after->setTimezone($timezone)->setTime(
-            (int) $after->setTimezone($timezone)->format('H'),
-            (int) $after->setTimezone($timezone)->format('i'),
+        $localAfter = $after->setTimezone($timezone);
+        $candidate = $localAfter->setTime(
+            (int) $localAfter->format('H'),
+            (int) $localAfter->format('i'),
             0
         )->modify('+1 minute');
+        $maxYear = (int) $candidate->format('Y') + 5;
 
-        for ($i = 0; $i < 527040; $i++) {
-            if ($this->matches($parts, $candidate)) {
-                return $candidate;
+        for ($i = 0; $i < 10000; $i++) {
+            $year = (int) $candidate->format('Y');
+            if ($year > $maxYear) {
+                break;
             }
 
-            $candidate = $candidate->modify('+1 minute');
+            $month = (int) $candidate->format('n');
+            if (!isset($parts['month']['map'][$month])) {
+                $nextMonth = $this->nextAllowedValue($parts['month']['values'], $month);
+                if ($nextMonth !== null) {
+                    $candidate = $candidate->setDate($year, $nextMonth, 1)->setTime(0, 0, 0);
+                } else {
+                    $candidate = $candidate->setDate($year + 1, $parts['month']['values'][0], 1)->setTime(0, 0, 0);
+                }
+                continue;
+            }
+
+            $day = (int) $candidate->format('j');
+            $weekday = (int) $candidate->format('w');
+            $dayMatch = isset($parts['day']['map'][$day]);
+            $weekdayMatch = isset($parts['weekday']['map'][$weekday]);
+            $dayOk = (!$parts['day']['all'] && !$parts['weekday']['all'])
+                ? ($dayMatch || $weekdayMatch)
+                : ($dayMatch && $weekdayMatch);
+
+            if (!$dayOk) {
+                $candidate = $candidate->setTime(0, 0, 0)->modify('+1 day');
+                continue;
+            }
+
+            $hour = (int) $candidate->format('G');
+            if (!isset($parts['hour']['map'][$hour])) {
+                $nextHour = $this->nextAllowedValue($parts['hour']['values'], $hour);
+                if ($nextHour !== null) {
+                    $candidate = $candidate->setTime($nextHour, 0, 0);
+                } else {
+                    $candidate = $candidate->setTime(0, 0, 0)->modify('+1 day');
+                }
+                continue;
+            }
+
+            $minute = (int) $candidate->format('i');
+            if (!isset($parts['minute']['map'][$minute])) {
+                $nextMinute = $this->nextAllowedValue($parts['minute']['values'], $minute);
+                if ($nextMinute !== null) {
+                    $candidate = $candidate->setTime($hour, $nextMinute, 0);
+                } else {
+                    $nextHour = $this->nextAllowedValue($parts['hour']['values'], $hour);
+                    if ($nextHour !== null) {
+                        $candidate = $candidate->setTime($nextHour, $parts['minute']['values'][0], 0);
+                    } else {
+                        $candidate = $candidate->setTime(0, 0, 0)->modify('+1 day');
+                    }
+                }
+                continue;
+            }
+
+            return $candidate;
         }
 
         throw new InvalidArgumentException('Không tìm được lần chạy kế tiếp cho cron expression.');
     }
 
+    private function nextAllowedValue(array $sortedValues, int $current): ?int
+    {
+        foreach ($sortedValues as $value) {
+            if ($value > $current) {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
     private function parseMany(string $expression): array
     {
-        $expressions = preg_split('/\s*\|\s*|\R+/', trim($expression)) ?: [];
+        $cacheKey = trim($expression);
+        if (isset($this->parsedCache[$cacheKey])) {
+            return $this->parsedCache[$cacheKey];
+        }
+
+        $expressions = preg_split('/\s*\|\s*|\R+/', $cacheKey) ?: [];
         $parsed = [];
 
         foreach ($expressions as $item) {
@@ -78,7 +151,11 @@ class CronExpression
             throw new InvalidArgumentException('Cron expression không được để trống.');
         }
 
-        return $parsed;
+        if (count($this->parsedCache) >= 256) {
+            $this->parsedCache = [];
+        }
+
+        return $this->parsedCache[$cacheKey] = $parsed;
     }
 
     private function parseSingle(string $expression): array
@@ -108,13 +185,13 @@ class CronExpression
 
         $dayStar = $parts['day']['all'];
         $weekdayStar = $parts['weekday']['all'];
-        $dayMatch = in_array($day, $parts['day']['values'], true);
-        $weekdayMatch = in_array($weekday, $parts['weekday']['values'], true);
+        $dayMatch = isset($parts['day']['map'][$day]);
+        $weekdayMatch = isset($parts['weekday']['map'][$weekday]);
         $dayRule = (!$dayStar && !$weekdayStar) ? ($dayMatch || $weekdayMatch) : ($dayMatch && $weekdayMatch);
 
-        return in_array($minute, $parts['minute']['values'], true)
-            && in_array($hour, $parts['hour']['values'], true)
-            && in_array($month, $parts['month']['values'], true)
+        return isset($parts['minute']['map'][$minute])
+            && isset($parts['hour']['map'][$hour])
+            && isset($parts['month']['map'][$month])
             && $dayRule;
     }
 
@@ -166,6 +243,7 @@ class CronExpression
         return [
             'all' => $isAll,
             'values' => $values,
+            'map' => array_fill_keys($values, true),
         ];
     }
 }
