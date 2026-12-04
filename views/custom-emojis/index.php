@@ -64,12 +64,17 @@ foreach ($customEmojis as $emoji) {
             <div>
                 <h2 class="panel-title">Thư viện riêng của tôi</h2>
             </div>
-            <form class="listing-search-form" method="get" action="<?= e(url('/custom-emojis')) ?>">
-                <input class="input" type="search" name="q" value="<?= e($searchQuery) ?>" placeholder="Tìm theo tên, slug, ID...">
-                <button class="button secondary" type="submit">Lọc</button>
-                <?php if ($searchQuery !== ''): ?>
-                    <a class="button secondary" href="<?= e(url('/custom-emojis')) ?>">Xóa lọc</a>
+            <form class="toolbar-form" method="get" action="<?= e(url('/custom-emojis')) ?>">
+                <?php if ((int) request()->query('per_page', 0) > 0): ?>
+                    <input type="hidden" name="per_page" value="<?= e((string) request()->query('per_page')) ?>">
                 <?php endif; ?>
+                <div class="toolbar-search">
+                    <input class="input" type="search" name="q" value="<?= e($searchQuery) ?>" placeholder="Tìm theo tên, slug, ID...">
+                    <button class="button secondary" type="submit">Lọc</button>
+                    <?php if ($searchQuery !== ''): ?>
+                        <a class="button secondary" href="<?= e(url('/custom-emojis')) ?>">Xóa lọc</a>
+                    <?php endif; ?>
+                </div>
             </form>
         </div>
         <div class="panel-body emoji-library-grid listing-body">
@@ -380,6 +385,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tgPacksUrl = <?= json_encode(url('/custom-emojis/telegram/packs'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const tgPackItemsUrl = <?= json_encode(url('/custom-emojis/telegram/pack-items'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const tgSavedScanUrl = <?= json_encode(url('/custom-emojis/telegram/saved-scan'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    const tgPreviewUrl = <?= json_encode(url('/custom-emojis/telegram/preview'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const tgImportUrl = <?= json_encode(url('/custom-emojis/import-telegram'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const csrfToken = <?= json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const initialImportRows = <?= json_encode($importRowsState, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
@@ -784,6 +790,78 @@ document.addEventListener('DOMContentLoaded', () => {
     const tgSelectedCount = document.getElementById('emoji_tg_selected_count');
     const tgSubmitBtn = document.getElementById('emoji_tg_submit_btn');
     let tgLoadedItems = [];
+    let tgPreviewObserver = null;
+    let tgPreviewQueue = [];
+    let tgPreviewInFlight = 0;
+    let tgPreviewGen = 0;
+
+    function resetTgPreviewLoader() {
+        tgPreviewGen += 1;
+        tgPreviewQueue = [];
+        tgPreviewInFlight = 0;
+        if (tgPreviewObserver) {
+            tgPreviewObserver.disconnect();
+            tgPreviewObserver = null;
+        }
+    }
+
+    function pumpTgPreviewQueue(gen) {
+        if (gen !== tgPreviewGen) return;
+        while (tgPreviewInFlight < 4 && tgPreviewQueue.length > 0) {
+            const img = tgPreviewQueue.shift();
+            if (!img || !img.isConnected) continue;
+            const src = img.getAttribute('data-tg-preview-src');
+            if (!src) continue;
+            img.removeAttribute('data-tg-preview-src');
+            tgPreviewInFlight += 1;
+            const finish = () => {
+                if (gen === tgPreviewGen) {
+                    tgPreviewInFlight = Math.max(0, tgPreviewInFlight - 1);
+                    pumpTgPreviewQueue(gen);
+                }
+            };
+            img.addEventListener('load', () => {
+                img.parentElement?.classList.add('is-loaded');
+                finish();
+            }, { once: true });
+            img.addEventListener('error', () => {
+                img.remove();
+                finish();
+            }, { once: true });
+            img.src = src;
+        }
+    }
+
+    function enqueueTgPreview(img, gen) {
+        if (gen !== tgPreviewGen || !img || !img.hasAttribute('data-tg-preview-src')) return;
+        tgPreviewQueue.push(img);
+        pumpTgPreviewQueue(gen);
+    }
+
+    function initTgPreviewLoader() {
+        if (!tgItemsGrid) return;
+        const gen = tgPreviewGen;
+        const imgs = tgItemsGrid.querySelectorAll('img[data-tg-preview-src]');
+        if (imgs.length === 0) return;
+
+        if ('IntersectionObserver' in window) {
+            tgPreviewObserver = new IntersectionObserver((entries) => {
+                if (gen !== tgPreviewGen) return;
+                entries.forEach((entry) => {
+                    if (!entry.isIntersecting) return;
+                    const img = entry.target;
+                    tgPreviewObserver?.unobserve(img);
+                    enqueueTgPreview(img, gen);
+                });
+            }, {
+                root: tgItemsGrid,
+                rootMargin: '140px 0px',
+            });
+            imgs.forEach((img) => tgPreviewObserver.observe(img));
+        } else {
+            imgs.forEach((img) => enqueueTgPreview(img, gen));
+        }
+    }
 
     function setTgFeedback(type, message) {
         if (!tgFeedback) return;
@@ -808,6 +886,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function closeTgImportModal() {
         if (!tgImportModal) return;
+        resetTgPreviewLoader();
         tgImportModal.hidden = true;
         tgImportModal.setAttribute('aria-hidden', 'true');
         window.TeleSenderModalState?.unlock();
@@ -824,6 +903,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderTgItems(items) {
+        resetTgPreviewLoader();
         tgLoadedItems = Array.isArray(items) ? items : [];
         if (!tgResultsBox || !tgItemsGrid) return;
 
@@ -834,16 +914,22 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const accountId = tgAccountSelect?.value || '';
         tgResultsBox.hidden = false;
         tgItemsGrid.innerHTML = tgLoadedItems.map((item, idx) => {
             const exists = Boolean(item.already_exists);
             const fallback = escapeHtml(item.fallback_emoji || '✨');
             const name = escapeHtml(item.suggested_name || `Emoji ${idx + 1}`);
-            const id = escapeHtml(item.emoji_identifier || '');
+            const rawId = String(item.emoji_identifier || '');
+            const id = escapeHtml(rawId);
+            const previewSrc = escapeHtml(`${tgPreviewUrl}?account_id=${encodeURIComponent(accountId)}&document_id=${encodeURIComponent(rawId)}`);
             return `
                 <div class="emoji-tg-item${exists ? ' is-existing' : ''}" data-tg-item-index="${idx}">
                     <input type="checkbox" data-tg-item-check ${exists ? 'disabled' : 'checked'}>
-                    <span class="emoji-tg-item-fallback">${fallback}</span>
+                    <span class="emoji-tg-item-symbol custom-emoji-preview">
+                        <span class="custom-emoji-fallback">${fallback}</span>
+                        <img class="custom-emoji-image" data-tg-preview-src="${previewSrc}" alt="" decoding="async">
+                    </span>
                     <div class="emoji-tg-item-fields">
                         <input class="input" type="text" data-tg-item-name value="${name}" ${exists ? 'disabled' : ''}>
                         <span class="small muted mono">${id}${exists ? ' · Đã có' : ''}</span>
@@ -852,6 +938,7 @@ document.addEventListener('DOMContentLoaded', () => {
             `;
         }).join('');
         updateTgSelectionCount();
+        initTgPreviewLoader();
     }
 
     async function loadPackItems(packValue) {

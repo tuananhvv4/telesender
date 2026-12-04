@@ -18,7 +18,12 @@ class CustomEmojiPreviewService
 
     public function resolve(array $emoji, int $viewerUserId): ?array
     {
-        $identifier = trim((string) ($emoji['emoji_identifier'] ?? ''));
+        return $this->resolveByIdentifier((string) ($emoji['emoji_identifier'] ?? ''), $viewerUserId);
+    }
+
+    public function resolveByIdentifier(string $identifier, int $viewerUserId, ?array $preferredAccount = null): ?array
+    {
+        $identifier = trim($identifier);
 
         if (!preg_match('/^[0-9]{5,40}$/', $identifier)) {
             return null;
@@ -30,7 +35,7 @@ class CustomEmojiPreviewService
             return $cached;
         }
 
-        $account = $this->accounts->firstConnectedForUser($viewerUserId);
+        $account = $preferredAccount ?? $this->accounts->firstConnectedForUser($viewerUserId);
 
         if ($account === null) {
             return null;

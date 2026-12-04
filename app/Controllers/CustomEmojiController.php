@@ -246,6 +246,36 @@ class CustomEmojiController extends Controller
         Response::file((string) $preview['path'], (string) $preview['mime']);
     }
 
+    public function telegramPreview(Request $request): never
+    {
+        $documentId = trim((string) $request->query('document_id', ''));
+        if (!preg_match('/^[0-9]{5,40}$/', $documentId)) {
+            http_response_code(404);
+            exit;
+        }
+
+        $userId = (int) auth()->id();
+        $accountId = (int) $request->query('account_id', 0);
+        $preferredAccount = null;
+
+        if ($accountId > 0) {
+            $found = (new TelegramAccount())->findForUser($accountId, $userId);
+            if ($found !== null && (string) ($found['session_status'] ?? '') === 'active') {
+                $preferredAccount = $found;
+            }
+        }
+
+        Session::close();
+
+        $preview = $this->previews->resolveByIdentifier($documentId, $userId, $preferredAccount);
+        if ($preview === null) {
+            http_response_code(404);
+            exit;
+        }
+
+        Response::file((string) $preview['path'], (string) $preview['mime']);
+    }
+
     public function bulkImport(Request $request): void
     {
         $rawRows = $request->input('rows', []);

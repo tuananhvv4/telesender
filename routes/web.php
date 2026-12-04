@@ -84,6 +84,7 @@ $router->get('/custom-emojis/preview', [CustomEmojiController::class, 'preview']
 $router->get('/custom-emojis/telegram/packs', [CustomEmojiController::class, 'telegramPacks'], ['auth', 'subscription_active']);
 $router->get('/custom-emojis/telegram/pack-items', [CustomEmojiController::class, 'telegramPackItems'], ['auth', 'subscription_active']);
 $router->get('/custom-emojis/telegram/saved-scan', [CustomEmojiController::class, 'telegramSavedScan'], ['auth', 'subscription_active']);
+$router->get('/custom-emojis/telegram/preview', [CustomEmojiController::class, 'telegramPreview'], ['auth', 'subscription_active']);
 $router->post('/custom-emojis', [CustomEmojiController::class, 'store'], ['auth', 'subscription_active']);
 $router->post('/custom-emojis/import-bulk', [CustomEmojiController::class, 'bulkImport'], ['auth', 'subscription_active']);
 $router->post('/custom-emojis/import-telegram', [CustomEmojiController::class, 'importFromTelegram'], ['auth', 'subscription_active']);
