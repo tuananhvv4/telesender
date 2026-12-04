@@ -39,12 +39,29 @@ class CustomEmoji extends Model
         );
     }
 
-    public function paginateForUser(int $userId, int $page = 1, int $perPage = 18): array
+    public function paginateForUser(int $userId, int $page = 1, int $perPage = 30, string $query = ''): array
     {
+        $bindings = ['user_id' => $userId];
+        $searchSql = '';
+        $query = trim($query);
+
+        if ($query !== '') {
+            $searchValue = '%' . $query . '%';
+            for ($i = 1; $i <= 4; $i++) {
+                $bindings['search_' . $i] = $searchValue;
+            }
+            $searchSql = ' AND (
+                ce.name LIKE :search_1
+                OR ce.slug LIKE :search_2
+                OR ce.keywords LIKE :search_3
+                OR ce.emoji_identifier LIKE :search_4
+            )';
+        }
+
         return $this->paginateQuery(
             'SELECT COUNT(*) AS aggregate
-             FROM custom_emojis
-             WHERE user_id = :user_id',
+             FROM custom_emojis ce
+             WHERE ce.user_id = :user_id' . $searchSql,
             'SELECT ce.*,
                     (
                         SELECT COUNT(*)
@@ -53,9 +70,9 @@ class CustomEmoji extends Model
                           AND mt.body LIKE CONCAT(\'%\', \'{{ce:\', ce.slug, \'}}\', \'%\')
                     ) AS usage_count
              FROM custom_emojis ce
-             WHERE ce.user_id = :user_id
+             WHERE ce.user_id = :user_id' . $searchSql . '
              ORDER BY is_active DESC, name ASC, id DESC',
-            ['user_id' => $userId],
+            $bindings,
             $page,
             $perPage
         );

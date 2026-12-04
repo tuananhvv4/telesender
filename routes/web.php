@@ -71,6 +71,7 @@ $router->get('/templates', [MessageTemplateController::class, 'index'], ['auth',
 $router->post('/templates/preview', [MessageTemplateController::class, 'preview'], ['auth', 'subscription_active']);
 $router->post('/templates', [MessageTemplateController::class, 'store'], ['auth', 'subscription_active']);
 $router->post('/templates/update', [MessageTemplateController::class, 'update'], ['auth', 'subscription_active']);
+$router->post('/templates/clone', [MessageTemplateController::class, 'clone'], ['auth', 'subscription_active']);
 $router->post('/templates/delete', [MessageTemplateController::class, 'delete'], ['auth', 'subscription_active']);
 $router->post('/templates/forward', [MessageTemplateController::class, 'storeForward'], ['auth', 'subscription_active']);
 
@@ -80,8 +81,12 @@ $router->post('/quick-send', [QuickSendController::class, 'store'], ['auth', 'su
 
 $router->get('/custom-emojis', [CustomEmojiController::class, 'index'], ['auth', 'subscription_active']);
 $router->get('/custom-emojis/preview', [CustomEmojiController::class, 'preview'], ['auth', 'subscription_active']);
+$router->get('/custom-emojis/telegram/packs', [CustomEmojiController::class, 'telegramPacks'], ['auth', 'subscription_active']);
+$router->get('/custom-emojis/telegram/pack-items', [CustomEmojiController::class, 'telegramPackItems'], ['auth', 'subscription_active']);
+$router->get('/custom-emojis/telegram/saved-scan', [CustomEmojiController::class, 'telegramSavedScan'], ['auth', 'subscription_active']);
 $router->post('/custom-emojis', [CustomEmojiController::class, 'store'], ['auth', 'subscription_active']);
 $router->post('/custom-emojis/import-bulk', [CustomEmojiController::class, 'bulkImport'], ['auth', 'subscription_active']);
+$router->post('/custom-emojis/import-telegram', [CustomEmojiController::class, 'importFromTelegram'], ['auth', 'subscription_active']);
 $router->post('/custom-emojis/update', [CustomEmojiController::class, 'update'], ['auth', 'subscription_active']);
 $router->post('/custom-emojis/delete', [CustomEmojiController::class, 'delete'], ['auth', 'subscription_active']);
 

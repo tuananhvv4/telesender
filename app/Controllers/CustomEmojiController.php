@@ -10,8 +10,10 @@ use App\Core\Response;
 use App\Core\Session;
 use App\Models\CustomEmoji;
 use App\Models\MessageTemplate;
+use App\Models\TelegramAccount;
 use App\Services\SharedCustomEmojiService;
 use App\Services\CustomEmojiPreviewService;
+use App\Services\TelegramService;
 use RuntimeException;
 
 class CustomEmojiController extends Controller
@@ -27,20 +29,188 @@ class CustomEmojiController extends Controller
     public function index(Request $request): void
     {
         $userId = (int) auth()->id();
+        $searchQuery = trim((string) $request->query('q', ''));
         $result = $this->customEmojis->paginateForUser(
             $userId,
             (int) $request->query('page', 1),
-            pagination_per_page(18, [9, 18, 27, 36, 54])
+            pagination_per_page(30, [18, 30, 48, 72]),
+            $searchQuery
         );
+        $activeAccounts = array_values(array_filter(
+            (new TelegramAccount())->listForUser($userId),
+            static fn (array $account): bool => (string) ($account['session_status'] ?? '') === 'active'
+        ));
 
         $this->render('custom-emojis/index', [
             'title' => 'Custom Emoji',
             'customEmojis' => $result['items'],
             'pagination' => $result['pagination'],
+            'searchQuery' => $searchQuery,
+            'telegramAccounts' => $activeAccounts,
             'sharedEmojiSource' => $this->sharedEmojis->sourceSummaryForUser($userId),
             'sharedCustomEmojis' => $this->sharedEmojis->sharedActiveForUser($userId),
             'importRowsState' => flash('custom_emoji_import_rows') ?? [],
             'importShouldOpen' => (bool) (flash('custom_emoji_import_open') ?? false),
+        ]);
+    }
+
+    public function telegramPacks(Request $request): void
+    {
+        $userId = (int) auth()->id();
+        $account = $this->resolveActiveAccount((int) $request->query('account_id', 0), $userId);
+        Session::close();
+
+        try {
+            $packs = (new TelegramService())->getInstalledCustomEmojiPacks($account);
+            $this->jsonSuccess('Đã tải danh sách bộ emoji từ Telegram.', ['packs' => $packs]);
+        } catch (\Throwable $exception) {
+            $this->jsonError($exception->getMessage(), 422);
+        }
+    }
+
+    public function telegramPackItems(Request $request): void
+    {
+        $userId = (int) auth()->id();
+        $account = $this->resolveActiveAccount((int) $request->query('account_id', 0), $userId);
+        $pack = trim((string) $request->query('pack', ''));
+        if ($pack === '') {
+            $this->jsonError('Hãy nhập link hoặc tên bộ emoji.', 422);
+        }
+        Session::close();
+
+        try {
+            $result = (new TelegramService())->getCustomEmojiPackItems($account, $pack);
+            $ownedIds = $this->ownedIdentifierSet($userId);
+            $items = array_map(static function (array $item) use ($ownedIds): array {
+                $item['already_exists'] = isset($ownedIds[(string) ($item['emoji_identifier'] ?? '')]);
+                return $item;
+            }, $result['items'] ?? []);
+
+            $this->jsonSuccess('Đã tải ' . count($items) . ' emoji từ bộ "' . ($result['set']['title'] ?? $pack) . '".', [
+                'set' => $result['set'] ?? [],
+                'items' => $items,
+            ]);
+        } catch (\Throwable $exception) {
+            $this->jsonError($exception->getMessage(), 422);
+        }
+    }
+
+    public function telegramSavedScan(Request $request): void
+    {
+        $userId = (int) auth()->id();
+        $account = $this->resolveActiveAccount((int) $request->query('account_id', 0), $userId);
+        Session::close();
+
+        try {
+            $items = (new TelegramService())->scanSavedMessagesCustomEmojis($account, 50);
+            $ownedIds = $this->ownedIdentifierSet($userId);
+            $items = array_map(static function (array $item) use ($ownedIds): array {
+                $item['already_exists'] = isset($ownedIds[(string) ($item['emoji_identifier'] ?? '')]);
+                return $item;
+            }, $items);
+
+            $this->jsonSuccess('Đã quét ' . count($items) . ' custom emoji từ Saved Messages.', [
+                'items' => $items,
+            ]);
+        } catch (\Throwable $exception) {
+            $this->jsonError($exception->getMessage(), 422);
+        }
+    }
+
+    public function importFromTelegram(Request $request): void
+    {
+        $userId = (int) auth()->id();
+        $rawItems = $request->input('items', []);
+        if (is_string($rawItems)) {
+            $decoded = json_decode($rawItems, true);
+            $rawItems = is_array($decoded) ? $decoded : [];
+        }
+
+        if (!is_array($rawItems) || $rawItems === []) {
+            $this->jsonError('Chưa có emoji nào được chọn để import.', 422);
+        }
+
+        $existingSlugs = $this->ownedSlugSet($userId);
+        $existingIds = $this->ownedIdentifierSet($userId);
+        $payloads = [];
+        $skipped = 0;
+
+        foreach ($rawItems as $rawItem) {
+            if (!is_array($rawItem)) {
+                continue;
+            }
+
+            $emojiId = preg_replace('/\s+/', '', trim((string) ($rawItem['emoji_identifier'] ?? ''))) ?? '';
+            $fallback = trim((string) ($rawItem['fallback_emoji'] ?? ''));
+            $name = trim((string) ($rawItem['name'] ?? ''));
+            $keywords = trim((string) ($rawItem['keywords'] ?? ''));
+
+            if ($emojiId === '' || !preg_match('/^[0-9]{5,40}$/', $emojiId)) {
+                continue;
+            }
+            if (isset($existingIds[$emojiId])) {
+                $skipped++;
+                continue;
+            }
+            if ($fallback === '') {
+                $fallback = '✨';
+            }
+            if ($name === '') {
+                $name = 'Emoji ' . substr($emojiId, -6);
+            }
+
+            $baseSlug = $this->normalizeSlug($name);
+            if ($baseSlug === '') {
+                $baseSlug = 'emoji-' . substr($emojiId, -6);
+            }
+            $slug = $baseSlug;
+            $suffix = 2;
+            while (isset($existingSlugs[$slug])) {
+                $slug = $baseSlug . '-' . $suffix;
+                $suffix++;
+            }
+
+            $existingSlugs[$slug] = true;
+            $existingIds[$emojiId] = true;
+            $payloads[] = [
+                'name' => mb_substr($name, 0, 120),
+                'slug' => $slug,
+                'emoji_identifier' => $emojiId,
+                'fallback_emoji' => $fallback,
+                'keywords' => $keywords !== '' ? $keywords : null,
+                'notes' => null,
+                'is_active' => 1,
+            ];
+        }
+
+        if ($payloads === []) {
+            $this->redirectWith(
+                '/custom-emojis',
+                success: $skipped > 0
+                    ? 'Tất cả ' . $skipped . ' emoji đã chọn đều đã có sẵn trong thư viện.'
+                    : 'Không có emoji hợp lệ để import.'
+            );
+        }
+
+        app()->db()->transaction(function () use ($payloads, $userId): void {
+            $timestamp = gmdate('Y-m-d H:i:s');
+            foreach ($payloads as $payload) {
+                $this->customEmojis->create(array_merge($payload, [
+                    'user_id' => $userId,
+                    'created_at' => $timestamp,
+                    'updated_at' => $timestamp,
+                ]));
+            }
+        });
+
+        $message = 'Đã import ' . count($payloads) . ' custom emoji từ Telegram.';
+        if ($skipped > 0) {
+            $message .= ' (Bỏ qua ' . $skipped . ' emoji đã có sẵn.)';
+        }
+
+        $this->redirectWith('/custom-emojis', success: $message, payload: [
+            'imported_count' => count($payloads),
+            'skipped_count' => $skipped,
         ]);
     }
 
@@ -291,6 +461,35 @@ class CustomEmojiController extends Controller
             && trim((string) ($payload['fallback_emoji'] ?? '')) === ''
             && trim((string) ($payload['keywords'] ?? '')) === ''
             && trim((string) ($payload['notes'] ?? '')) === '';
+    }
+
+    private function resolveActiveAccount(int $accountId, int $userId): array
+    {
+        $accounts = new TelegramAccount();
+        $account = $accountId > 0
+            ? $accounts->findForUser($accountId, $userId)
+            : $accounts->firstConnectedForUser($userId);
+
+        if ($account === null || (string) ($account['session_status'] ?? '') !== 'active') {
+            $this->jsonError('Hãy kết nối ít nhất 1 tài khoản Telegram đang hoạt động trước.', 422);
+        }
+
+        return $account;
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    private function ownedIdentifierSet(int $userId): array
+    {
+        $set = [];
+        foreach ($this->customEmojis->allByUser($userId, 'id DESC') as $emoji) {
+            $id = trim((string) ($emoji['emoji_identifier'] ?? ''));
+            if ($id !== '') {
+                $set[$id] = true;
+            }
+        }
+        return $set;
     }
 
     /**

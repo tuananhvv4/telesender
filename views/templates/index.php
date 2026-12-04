@@ -131,6 +131,7 @@ foreach ($templates as $template) {
                         <?php else: ?>
                             <button class="tc-icon-button" type="button" data-template-edit="<?= e((string) $template['id']) ?>" title="Sửa mẫu" aria-label="Sửa mẫu"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
                         <?php endif; ?>
+                        <button class="tc-icon-button" type="button" data-template-clone="<?= e((string) $template['id']) ?>" title="Nhân bản mẫu" aria-label="Nhân bản mẫu"><i class="fa-regular fa-copy" aria-hidden="true"></i></button>
                         <form method="post" action="<?= e(url('/templates/delete')) ?>" data-ajax-form data-ajax-refresh="templates-panel">
                             <?= csrf_field() ?>
                             <input type="hidden" name="id" value="<?= e((string) $template['id']) ?>">
@@ -393,6 +394,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const previewUrl = <?= json_encode(url('/templates/preview'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const createUrl = <?= json_encode(url('/templates'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const updateUrl = <?= json_encode(url('/templates/update'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    const cloneUrl = <?= json_encode(url('/templates/clone'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const createButton = document.getElementById('open_template_create');
     const editorTemplate = document.getElementById('template_editor_template');
     const forwardRenameTemplate = document.getElementById('forward_template_rename');
@@ -1077,12 +1079,74 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    async function handleCloneTemplate(templateId, triggerButton) {
+        const record = templateRecords[String(templateId)] || null;
+
+        if (!record) {
+            window.TeleSenderApp.showFlash('error', 'Không tìm thấy mẫu tin nhắn để nhân bản.');
+            return;
+        }
+
+        const confirmed = await window.TeleSenderApp.requestModal('confirm', {
+            title: 'Nhân bản mẫu tin nhắn',
+            message: `Bạn có muốn nhân bản mẫu "${record.name || ''}" không?\nSau khi nhân bản, màn hình chỉnh sửa mẫu mới sẽ tự mở để bạn kiểm tra nhanh.`,
+            confirmText: 'Nhân bản',
+            cancelText: 'Hủy',
+            confirmClass: 'primary',
+        });
+
+        if (!confirmed) {
+            return;
+        }
+
+        if (triggerButton) {
+            triggerButton.disabled = true;
+        }
+
+        try {
+            const formData = new FormData();
+            formData.append('_token', csrfToken);
+            formData.append('id', String(record.id || templateId));
+
+            const payload = await window.TeleSenderApp.fetchJson(cloneUrl, {
+                method: 'POST',
+                body: formData,
+            });
+
+            window.TeleSenderApp.showFlash('success', payload.message || 'Đã nhân bản mẫu tin nhắn.');
+            await window.TeleSenderApp.refreshRegions(['[data-live-region="templates-panel"]']);
+
+            const cloned = payload.template || null;
+            if (cloned && cloned.id) {
+                templateRecords[String(cloned.id)] = cloned;
+                if (cloned.mode === 'forward') {
+                    openForwardRenameModal(cloned.id);
+                } else {
+                    openTemplateModal('edit', cloned.id);
+                }
+            }
+        } catch (error) {
+            window.TeleSenderApp.showFlash('error', error?.message || 'Không thể nhân bản mẫu tin nhắn.');
+        } finally {
+            if (triggerButton) {
+                triggerButton.disabled = false;
+            }
+        }
+    }
+
     createButton?.addEventListener('click', () => {
         openTemplateModal('create');
     });
 
     document.addEventListener('click', (event) => {
         const target = event.target instanceof Element ? event.target : null;
+        const cloneButton = target?.closest('[data-template-clone]');
+
+        if (cloneButton) {
+            handleCloneTemplate(cloneButton.getAttribute('data-template-clone'), cloneButton);
+            return;
+        }
+
         const forwardViewButton = target?.closest('[data-forward-template-view]');
 
         if (forwardViewButton) {

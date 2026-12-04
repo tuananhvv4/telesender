@@ -1218,23 +1218,184 @@ html[data-theme="dark"] .tc-theme .page-groups .group-meta-card .mono {
 }
 
 /* Emoji library */
+.tc-theme .emoji-shared-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
 .tc-theme .emoji-library-grid.listing-body {
-  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
   gap: 0;
 }
 
 .tc-theme .emoji-library-card {
-  min-height: 116px;
-  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 0;
+  padding: 10px 12px;
+  gap: 8px;
   border-right: 1px solid var(--border);
 }
 
+.tc-theme .emoji-library-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tc-theme .emoji-library-info {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tc-theme .emoji-library-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tc-theme .emoji-library-name-row strong {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tc-theme .emoji-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.tc-theme .emoji-status-dot.is-active { background: #22c55e; }
+.tc-theme .emoji-status-dot.is-off { background: #f59e0b; }
+
+.tc-theme .emoji-library-actions {
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
 .tc-theme .emoji-library-symbol {
-  width: 48px;
-  height: 48px;
+  width: 32px;
+  height: 32px;
   border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface-soft);
+  border-radius: 9px;
+  font-size: 1rem;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.tc-theme .emoji-library-symbol .custom-emoji-image {
+  width: 22px;
+  height: 22px;
+}
+
+.tc-theme .emoji-bulk-paste-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.tc-theme .emoji-bulk-paste-box .textarea {
+  min-height: 54px;
+  font-size: 12.5px;
+}
+
+.tc-theme .emoji-tg-import-body {
+  display: grid;
+  gap: 12px;
+}
+
+.tc-theme .emoji-tg-import-account-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tc-theme .emoji-tg-tabs {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.tc-theme .emoji-tg-pack-controls,
+.tc-theme .emoji-tg-saved-bar,
+.tc-theme .emoji-tg-results-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-theme .emoji-tg-pack-controls .input {
+  flex: 1 1 240px;
+}
+
+.tc-theme .emoji-tg-pack-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.tc-theme .emoji-tg-items-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.tc-theme .emoji-tg-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.tc-theme .emoji-tg-item.is-existing {
+  opacity: 0.6;
+}
+
+.tc-theme .emoji-tg-item-fallback {
+  font-size: 18px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+
+.tc-theme .emoji-tg-item-fields {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tc-theme .emoji-tg-item-fields .input {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 12.5px;
 }
 
 /* Schedules */

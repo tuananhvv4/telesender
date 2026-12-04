@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 $sharedEmojiSource = $sharedEmojiSource ?? [];
 $sharedCustomEmojis = $sharedCustomEmojis ?? [];
+$telegramAccounts = is_array($telegramAccounts ?? null) ? $telegramAccounts : [];
+$searchQuery = (string) ($searchQuery ?? '');
 $importRowsState = is_array($importRowsState ?? null) ? array_values($importRowsState) : [];
 $importShouldOpen = (bool) ($importShouldOpen ?? false);
 $isSuperAdmin = user_is_super_admin();
@@ -30,6 +32,10 @@ foreach ($customEmojis as $emoji) {
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 Thêm emoji
             </button>
+            <button class="button secondary" type="button" data-emoji-tg-import-open>
+                <i class="fa-brands fa-telegram" aria-hidden="true"></i>
+                Import từ Telegram
+            </button>
             <button class="button secondary" type="button" data-emoji-import-open>
                 <i class="fa-solid fa-table-cells-large" aria-hidden="true"></i>
                 Import nhanh
@@ -39,89 +45,77 @@ foreach ($customEmojis as $emoji) {
 
     <div data-live-region="custom-emojis-shell">
     <script type="application/json" data-emoji-records><?= json_encode($emojiRecords, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
-    <section class="card">
+    <div class="emoji-shared-strip">
         <?php if ($isSuperAdmin): ?>
-            <h2 class="section-title">Thư viện dùng chung cho admin con</h2>
-            <p class="section-copy">
-                Các emoji đang bật trong thư viện riêng của bạn sẽ tự xuất hiện dưới dạng tham chiếu đọc-only cho admin con.
-                Họ dùng được ngay trong template, nhưng không thể sửa trực tiếp emoji của super admin.
-            </p>
-            <div class="inline-actions">
-                <span class="badge info">Đang chia sẻ <?= e((string) ($sharedEmojiSource['source_count'] ?? 0)) ?> emoji</span>
-                <span class="small muted">Nếu admin con tạo emoji riêng trùng slug, emoji riêng của họ sẽ được ưu tiên khi dùng token.</span>
-            </div>
+            <span class="badge info">Đang chia sẻ <?= e((string) ($sharedEmojiSource['source_count'] ?? 0)) ?> emoji</span>
+            <span class="small muted">Admin con dùng ở chế độ chỉ đọc; emoji riêng trùng slug sẽ được ưu tiên.</span>
         <?php else: ?>
-            <h2 class="section-title">Emoji dùng chung từ super admin</h2>
             <?php if (!empty($sharedEmojiSource['source_available'])): ?>
-                <p class="section-copy">
-                    Bạn có thể dùng trực tiếp <?= e((string) ($sharedEmojiSource['source_count'] ?? 0)) ?> emoji read-only từ
-                    <?= e((string) ($sharedEmojiSource['source_user_name'] ?? 'Super admin')) ?>.
-                    Nếu cần tuỳ biến riêng, bạn vẫn có thể thêm emoji của mình và hệ thống sẽ ưu tiên emoji riêng khi trùng slug.
-                </p>
+                <span class="badge info">Dùng chung: <?= e((string) ($sharedEmojiSource['source_count'] ?? 0)) ?> emoji</span>
+                <span class="small muted">Từ <?= e((string) ($sharedEmojiSource['source_user_name'] ?? 'Super admin')) ?> · Emoji riêng trùng slug sẽ được ưu tiên.</span>
             <?php else: ?>
-                <p class="section-copy">Hiện chưa có thư viện emoji dùng chung nào từ super admin.</p>
+                <span class="small muted">Chưa có thư viện emoji dùng chung từ super admin.</span>
             <?php endif; ?>
         <?php endif; ?>
-    </section>
+    </div>
 
     <section class="panel listing-panel tc-list-panel">
         <div class="panel-header">
             <div>
-                <div class="tc-section-eyebrow">Premium Emoji</div>
                 <h2 class="panel-title">Thư viện riêng của tôi</h2>
-                <p class="panel-copy">Emoji trong thư viện này được phép sửa, bật/tắt hoặc xoá như bình thường.</p>
             </div>
+            <form class="listing-search-form" method="get" action="<?= e(url('/custom-emojis')) ?>">
+                <input class="input" type="search" name="q" value="<?= e($searchQuery) ?>" placeholder="Tìm theo tên, slug, ID...">
+                <button class="button secondary" type="submit">Lọc</button>
+                <?php if ($searchQuery !== ''): ?>
+                    <a class="button secondary" href="<?= e(url('/custom-emojis')) ?>">Xóa lọc</a>
+                <?php endif; ?>
+            </form>
         </div>
         <div class="panel-body emoji-library-grid listing-body">
             <?php foreach ($customEmojis as $emoji): ?>
                 <?php
                 $noteSummary = trim((string) ($emoji['notes'] ?? ''));
+                $isActive = (int) ($emoji['is_active'] ?? 1) === 1;
                 ?>
-                <article class="emoji-library-card">
-                    <div class="emoji-library-head">
-                        <div class="emoji-library-title">
-                            <span class="emoji-library-symbol custom-emoji-preview">
-                                <span class="custom-emoji-fallback"><?= e($emoji['fallback_emoji']) ?></span>
-                                <img
-                                    class="custom-emoji-image"
-                                    src="<?= e(url('/custom-emojis/preview?id=' . (int) $emoji['id'])) ?>"
-                                    alt=""
-                                    loading="lazy"
-                                    decoding="async"
-                                    onload="this.parentElement.classList.add('is-loaded')"
-                                    onerror="this.remove()"
-                                >
-                            </span>
-                            <div class="emoji-library-title-copy">
-                                <strong><?= e($emoji['name']) ?></strong>
+                <article class="emoji-library-card" <?= $noteSummary !== '' ? 'title="' . e($noteSummary) . '"' : '' ?>>
+                    <div class="emoji-library-main">
+                        <span class="emoji-library-symbol custom-emoji-preview">
+                            <span class="custom-emoji-fallback"><?= e($emoji['fallback_emoji']) ?></span>
+                            <img
+                                class="custom-emoji-image"
+                                src="<?= e(url('/custom-emojis/preview?id=' . (int) $emoji['id'])) ?>"
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                onload="this.parentElement.classList.add('is-loaded')"
+                                onerror="this.remove()"
+                            >
+                        </span>
+                        <div class="emoji-library-info">
+                            <div class="emoji-library-name-row">
+                                <span class="emoji-status-dot <?= $isActive ? 'is-active' : 'is-off' ?>" title="<?= $isActive ? 'Đang bật' : 'Tạm tắt' ?>"></span>
+                                <strong title="<?= e($emoji['name']) ?>"><?= e($emoji['name']) ?></strong>
                             </div>
+                            <span class="small muted">Dùng: <?= e((string) ($emoji['usage_count'] ?? 0)) ?></span>
                         </div>
-                        <span class="badge <?= (int) $emoji['is_active'] === 1 ? 'success' : 'warning' ?>"><?= (int) $emoji['is_active'] === 1 ? 'Đang bật' : 'Tạm tắt' ?></span>
                     </div>
-
-                    <div class="emoji-library-meta">
-                        <span class="emoji-meta-chip">Đang dùng: <?= e((string) ($emoji['usage_count'] ?? 0)) ?></span>
-                    </div>
-
-                    <?php if ($noteSummary !== ''): ?>
-                        <div class="emoji-library-note small muted" title="<?= e($noteSummary) ?>"><?= e(mb_strimwidth($noteSummary, 0, 88, '...')) ?></div>
-                    <?php endif; ?>
 
                     <div class="inline-actions emoji-library-actions">
-                        <button class="button secondary sm" type="button" data-emoji-edit="<?= e((string) $emoji['id']) ?>">Sửa</button>
+                        <button class="tc-icon-button" type="button" data-emoji-edit="<?= e((string) $emoji['id']) ?>" title="Sửa emoji" aria-label="Sửa emoji"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
                         <form method="post" action="<?= e(url('/custom-emojis/delete')) ?>" data-ajax-form data-ajax-refresh="custom-emojis-shell">
                             <?= csrf_field() ?>
                             <input type="hidden" name="id" value="<?= e((string) $emoji['id']) ?>">
-                            <button class="button danger sm" type="submit">Xóa</button>
+                            <button class="tc-icon-button danger" type="submit" title="Xóa emoji" aria-label="Xóa emoji"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
                         </form>
                     </div>
                 </article>
             <?php endforeach; ?>
 
             <?php if ($customEmojis === []): ?>
-                <div class="muted">Chưa có custom emoji riêng nào. Bạn có thể thêm tay hoặc bấm Import nhanh để nhập nhiều dòng.</div>
+                <div class="muted">Chưa có custom emoji riêng nào. Bạn có thể bấm Import từ Telegram hoặc Import nhanh.</div>
             <?php endif; ?>
-            <?php $perPageOptions = [9, 18, 27, 36, 54]; ?>
+            <?php $perPageOptions = [18, 30, 48, 72]; ?>
             <?php require base_path('views/partials/pagination.php'); ?>
         </div>
     </section>
@@ -142,38 +136,29 @@ foreach ($customEmojis as $emoji) {
                     $noteSummary = trim((string) ($emoji['notes'] ?? ''));
                     $isOverridden = (int) ($emoji['is_overridden'] ?? 0) === 1;
                     ?>
-                    <article class="emoji-library-card">
-                        <div class="emoji-library-head">
-                            <div class="emoji-library-title">
-                                <span class="emoji-library-symbol custom-emoji-preview">
-                                    <span class="custom-emoji-fallback"><?= e($emoji['fallback_emoji']) ?></span>
-                                    <img
-                                        class="custom-emoji-image"
-                                        src="<?= e(url('/custom-emojis/preview?id=' . (int) $emoji['id'])) ?>"
-                                        alt=""
-                                        loading="lazy"
-                                        decoding="async"
-                                        onload="this.parentElement.classList.add('is-loaded')"
-                                        onerror="this.remove()"
-                                    >
-                                </span>
-                                <div class="emoji-library-title-copy">
-                                    <strong><?= e($emoji['name']) ?></strong>
+                    <article class="emoji-library-card" <?= $noteSummary !== '' ? 'title="' . e($noteSummary) . '"' : '' ?>>
+                        <div class="emoji-library-main">
+                            <span class="emoji-library-symbol custom-emoji-preview">
+                                <span class="custom-emoji-fallback"><?= e($emoji['fallback_emoji']) ?></span>
+                                <img
+                                    class="custom-emoji-image"
+                                    src="<?= e(url('/custom-emojis/preview?id=' . (int) $emoji['id'])) ?>"
+                                    alt=""
+                                    loading="lazy"
+                                    decoding="async"
+                                    onload="this.parentElement.classList.add('is-loaded')"
+                                    onerror="this.remove()"
+                                >
+                            </span>
+                            <div class="emoji-library-info">
+                                <div class="emoji-library-name-row">
+                                    <strong title="<?= e($emoji['name']) ?>"><?= e($emoji['name']) ?></strong>
                                 </div>
+                                <span class="small muted">
+                                    <?= $isOverridden ? 'Đã ghi đè bằng emoji riêng' : 'Chỉ đọc · ' . e((string) ($emoji['source_user_name'] ?? 'Super admin')) ?>
+                                </span>
                             </div>
-                            <span class="badge info">Dùng chung</span>
                         </div>
-
-                        <div class="emoji-library-meta">
-                            <span class="emoji-meta-chip">Nguồn: <?= e((string) ($emoji['source_user_name'] ?? 'Super admin')) ?></span>
-                            <?php if ($isOverridden): ?>
-                                <span class="emoji-meta-chip emoji-meta-chip-warning">Đang bị emoji riêng ghi đè</span>
-                            <?php endif; ?>
-                        </div>
-
-                        <?php if ($noteSummary !== ''): ?>
-                            <div class="emoji-library-note small muted" title="<?= e($noteSummary) ?>"><?= e(mb_strimwidth($noteSummary, 0, 88, '...')) ?></div>
-                        <?php endif; ?>
                     </article>
                 <?php endforeach; ?>
 
@@ -267,6 +252,11 @@ foreach ($customEmojis as $emoji) {
             <div class="app-modal-body emoji-import-body">
                 <div class="form-feedback" data-form-feedback hidden></div>
 
+                <div class="emoji-bulk-paste-box">
+                    <textarea class="textarea" id="emoji_bulk_paste_input" rows="2" placeholder="Dán nhanh nhiều dòng: Tên | Emoji ID | Icon (hoặc dán mã &lt;tg-emoji emoji-id=&quot;...&quot;&gt;🔥&lt;/tg-emoji&gt;)"></textarea>
+                    <button class="button secondary sm" id="emoji_bulk_paste_parse" type="button">Phân tích vào bảng</button>
+                </div>
+
                 <div class="table-wrap emoji-import-table-wrap">
                     <table class="emoji-import-table">
                         <colgroup>
@@ -304,6 +294,78 @@ foreach ($customEmojis as $emoji) {
     </div>
 </div>
 
+<div class="app-modal emoji-import-modal" id="emoji_tg_import_modal" hidden aria-hidden="true">
+    <div class="app-modal-backdrop" data-emoji-tg-import-close></div>
+    <div class="app-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="emoji_tg_import_title">
+        <div class="app-modal-head">
+            <div>
+                <h2 class="app-modal-title" id="emoji_tg_import_title">Import tự động từ Telegram</h2>
+                <div class="small muted">Lấy trực tiếp toàn bộ bộ emoji (pack) hoặc quét từ Saved Messages.</div>
+            </div>
+            <button class="app-modal-dismiss" type="button" data-emoji-tg-import-close aria-label="Đóng popup">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+        </div>
+
+        <div class="app-modal-body emoji-tg-import-body">
+            <div class="form-feedback" id="emoji_tg_import_feedback" hidden></div>
+
+            <?php if ($telegramAccounts === []): ?>
+                <div class="log-alert warning">Bạn cần kết nối ít nhất 1 tài khoản Telegram đang hoạt động trước khi lấy emoji từ Telegram.</div>
+            <?php else: ?>
+                <div class="emoji-tg-import-account-row">
+                    <div class="field" style="flex:1 1 240px;">
+                        <label for="emoji_tg_account_id">Tài khoản Telegram dùng để đọc</label>
+                        <select class="select" id="emoji_tg_account_id">
+                            <?php foreach ($telegramAccounts as $tgAccount): ?>
+                                <option value="<?= e((string) $tgAccount['id']) ?>"><?= e($tgAccount['name']) ?><?= !empty($tgAccount['tg_username']) ? ' (@' . e($tgAccount['tg_username']) . ')' : '' ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="emoji-tg-tabs" role="tablist">
+                        <button class="button primary sm" type="button" data-tg-tab="pack" aria-selected="true">Bộ Emoji (Pack / Link)</button>
+                        <button class="button secondary sm" type="button" data-tg-tab="saved" aria-selected="false">Quét Saved Messages</button>
+                    </div>
+                </div>
+
+                <div data-tg-panel="pack" class="emoji-tg-panel">
+                    <div class="emoji-tg-pack-controls">
+                        <input class="input" type="text" id="emoji_tg_pack_input" placeholder="Dán link https://t.me/addemoji/TenBo hoặc nhập short_name...">
+                        <button class="button primary sm" type="button" id="emoji_tg_load_pack_btn">Tải bộ</button>
+                        <button class="button secondary sm" type="button" id="emoji_tg_load_installed_btn">Bộ đã cài trên nick</button>
+                    </div>
+                    <div class="emoji-tg-pack-list" id="emoji_tg_installed_packs" hidden></div>
+                </div>
+
+                <div data-tg-panel="saved" class="emoji-tg-panel" hidden>
+                    <div class="emoji-tg-saved-bar">
+                        <span class="small muted">Mẹo: Gửi các custom emoji muốn lấy vào <strong>Saved Messages</strong> trên Telegram rồi bấm Quét.</span>
+                        <button class="button primary sm" type="button" id="emoji_tg_scan_saved_btn">Quét 50 tin gần nhất</button>
+                    </div>
+                </div>
+
+                <div class="emoji-tg-results" id="emoji_tg_results" hidden>
+                    <div class="emoji-tg-results-toolbar">
+                        <div class="inline-actions">
+                            <button class="button secondary sm" type="button" id="emoji_tg_select_new">Chọn tất cả mới</button>
+                            <button class="button secondary sm" type="button" id="emoji_tg_deselect_all">Bỏ chọn</button>
+                        </div>
+                        <span class="small muted" id="emoji_tg_selected_count">Đã chọn: 0</span>
+                    </div>
+                    <div class="emoji-tg-items-grid" id="emoji_tg_items_grid"></div>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="app-modal-actions">
+            <button class="button secondary" type="button" data-emoji-tg-import-close>Đóng</button>
+            <?php if ($telegramAccounts !== []): ?>
+                <button class="button primary" type="button" id="emoji_tg_submit_btn" disabled>Import 0 emoji</button>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
 <script>
 document.addEventListener('DOMContentLoaded', () => {
 (function () {
@@ -315,6 +377,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const importAddRowButton = document.getElementById('emoji_import_add_row');
     const createUrl = <?= json_encode(url('/custom-emojis'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const updateUrl = <?= json_encode(url('/custom-emojis/update'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    const tgPacksUrl = <?= json_encode(url('/custom-emojis/telegram/packs'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    const tgPackItemsUrl = <?= json_encode(url('/custom-emojis/telegram/pack-items'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    const tgSavedScanUrl = <?= json_encode(url('/custom-emojis/telegram/saved-scan'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    const tgImportUrl = <?= json_encode(url('/custom-emojis/import-telegram'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    const csrfToken = <?= json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const initialImportRows = <?= json_encode($importRowsState, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const importShouldOpen = <?= $importShouldOpen ? 'true' : 'false' ?>;
     let emojiRecords = window.TeleSenderApp?.readJsonScript('[data-emoji-records]', {}) || {};
@@ -636,6 +703,295 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && importModal && !importModal.hidden) {
             closeImportModal();
+        }
+        if (event.key === 'Escape' && tgImportModal && !tgImportModal.hidden) {
+            closeTgImportModal();
+        }
+    });
+
+    // Quick paste parser inside Import nhanh
+    const bulkPasteInput = document.getElementById('emoji_bulk_paste_input');
+    const bulkPasteParseBtn = document.getElementById('emoji_bulk_paste_parse');
+    bulkPasteParseBtn?.addEventListener('click', () => {
+        const raw = String(bulkPasteInput?.value || '').trim();
+        if (!raw) return;
+
+        const parsedRows = [];
+        const tgRegex = /<tg-emoji\b[^>]*emoji-id=["']([0-9]{5,40})["'][^>]*>([\s\S]*?)<\/tg-emoji>/ig;
+        let match;
+        while ((match = tgRegex.exec(raw)) !== null) {
+            const id = match[1];
+            const fallback = (match[2] || '').trim() || '✨';
+            parsedRows.push({
+                name: `Emoji ${id.slice(-6)}`,
+                slug: `emoji-${id.slice(-6)}`,
+                emoji_identifier: id,
+                fallback_emoji: fallback,
+                is_active: 1,
+            });
+        }
+
+        if (parsedRows.length === 0) {
+            raw.split(/\r?\n/).forEach((line) => {
+                const clean = line.trim();
+                if (!clean) return;
+                const parts = clean.split(/\s*\|\s*|\t+|,\s*/).map((p) => p.trim()).filter(Boolean);
+                const idPart = parts.find((p) => /^[0-9]{5,40}$/.test(p));
+                if (!idPart) return;
+                const others = parts.filter((p) => p !== idPart);
+                const name = others[0] || `Emoji ${idPart.slice(-6)}`;
+                const fallback = others[1] || '✨';
+                parsedRows.push({
+                    name,
+                    slug: slugifyEmojiName(name) || `emoji-${idPart.slice(-6)}`,
+                    emoji_identifier: idPart,
+                    fallback_emoji: fallback,
+                    is_active: 1,
+                });
+            });
+        }
+
+        if (parsedRows.length === 0) {
+            window.TeleSenderApp?.showFlash('error', 'Không nhận diện được dòng hợp lệ (cần ID số 5-40 chữ số hoặc thẻ <tg-emoji>).');
+            return;
+        }
+
+        if (importRowsBody) {
+            const existingBlankOnly = importRowsBody.querySelectorAll('tr').length === 1
+                && !String(importRowsBody.querySelector('[data-import-name]')?.value || '').trim()
+                && !String(importRowsBody.querySelector('input[name*="[emoji_identifier]"]')?.value || '').trim();
+            if (existingBlankOnly) {
+                importRowsBody.innerHTML = '';
+            }
+            parsedRows.forEach((row) => addImportRow(row));
+            if (bulkPasteInput) bulkPasteInput.value = '';
+        }
+    });
+
+    // Telegram auto-import modal
+    const tgImportModal = document.getElementById('emoji_tg_import_modal');
+    const tgFeedback = document.getElementById('emoji_tg_import_feedback');
+    const tgAccountSelect = document.getElementById('emoji_tg_account_id');
+    const tgPackInput = document.getElementById('emoji_tg_pack_input');
+    const tgLoadPackBtn = document.getElementById('emoji_tg_load_pack_btn');
+    const tgLoadInstalledBtn = document.getElementById('emoji_tg_load_installed_btn');
+    const tgInstalledPacksBox = document.getElementById('emoji_tg_installed_packs');
+    const tgScanSavedBtn = document.getElementById('emoji_tg_scan_saved_btn');
+    const tgResultsBox = document.getElementById('emoji_tg_results');
+    const tgItemsGrid = document.getElementById('emoji_tg_items_grid');
+    const tgSelectNewBtn = document.getElementById('emoji_tg_select_new');
+    const tgDeselectAllBtn = document.getElementById('emoji_tg_deselect_all');
+    const tgSelectedCount = document.getElementById('emoji_tg_selected_count');
+    const tgSubmitBtn = document.getElementById('emoji_tg_submit_btn');
+    let tgLoadedItems = [];
+
+    function setTgFeedback(type, message) {
+        if (!tgFeedback) return;
+        if (!message) {
+            tgFeedback.hidden = true;
+            tgFeedback.textContent = '';
+            tgFeedback.className = 'form-feedback';
+            return;
+        }
+        tgFeedback.hidden = false;
+        tgFeedback.textContent = message;
+        tgFeedback.className = `form-feedback ${type === 'error' ? 'error' : 'success'}`;
+    }
+
+    function openTgImportModal() {
+        if (!tgImportModal) return;
+        setTgFeedback('', '');
+        tgImportModal.hidden = false;
+        tgImportModal.setAttribute('aria-hidden', 'false');
+        window.TeleSenderModalState?.lock();
+    }
+
+    function closeTgImportModal() {
+        if (!tgImportModal) return;
+        tgImportModal.hidden = true;
+        tgImportModal.setAttribute('aria-hidden', 'true');
+        window.TeleSenderModalState?.unlock();
+    }
+
+    function updateTgSelectionCount() {
+        if (!tgItemsGrid) return;
+        const checked = tgItemsGrid.querySelectorAll('[data-tg-item-check]:checked').length;
+        if (tgSelectedCount) tgSelectedCount.textContent = `Đã chọn: ${checked}`;
+        if (tgSubmitBtn) {
+            tgSubmitBtn.disabled = checked === 0;
+            tgSubmitBtn.textContent = `Import ${checked} emoji`;
+        }
+    }
+
+    function renderTgItems(items) {
+        tgLoadedItems = Array.isArray(items) ? items : [];
+        if (!tgResultsBox || !tgItemsGrid) return;
+
+        if (tgLoadedItems.length === 0) {
+            tgResultsBox.hidden = true;
+            tgItemsGrid.innerHTML = '';
+            updateTgSelectionCount();
+            return;
+        }
+
+        tgResultsBox.hidden = false;
+        tgItemsGrid.innerHTML = tgLoadedItems.map((item, idx) => {
+            const exists = Boolean(item.already_exists);
+            const fallback = escapeHtml(item.fallback_emoji || '✨');
+            const name = escapeHtml(item.suggested_name || `Emoji ${idx + 1}`);
+            const id = escapeHtml(item.emoji_identifier || '');
+            return `
+                <div class="emoji-tg-item${exists ? ' is-existing' : ''}" data-tg-item-index="${idx}">
+                    <input type="checkbox" data-tg-item-check ${exists ? 'disabled' : 'checked'}>
+                    <span class="emoji-tg-item-fallback">${fallback}</span>
+                    <div class="emoji-tg-item-fields">
+                        <input class="input" type="text" data-tg-item-name value="${name}" ${exists ? 'disabled' : ''}>
+                        <span class="small muted mono">${id}${exists ? ' · Đã có' : ''}</span>
+                    </div>
+                </div>
+            `;
+        }).join('');
+        updateTgSelectionCount();
+    }
+
+    async function loadPackItems(packValue) {
+        const accountId = tgAccountSelect?.value || '';
+        const pack = String(packValue || '').trim();
+        if (!pack) {
+            setTgFeedback('error', 'Hãy nhập link https://t.me/addemoji/... hoặc tên bộ emoji.');
+            return;
+        }
+
+        setTgFeedback('', '');
+        if (tgLoadPackBtn) tgLoadPackBtn.disabled = true;
+        try {
+            const url = `${tgPackItemsUrl}?account_id=${encodeURIComponent(accountId)}&pack=${encodeURIComponent(pack)}`;
+            const payload = await window.TeleSenderApp.fetchJson(url, { method: 'GET' });
+            renderTgItems(payload.items || []);
+            setTgFeedback('success', payload.message || 'Đã tải bộ emoji.');
+        } catch (error) {
+            setTgFeedback('error', error?.message || 'Không thể tải bộ emoji từ Telegram.');
+        } finally {
+            if (tgLoadPackBtn) tgLoadPackBtn.disabled = false;
+        }
+    }
+
+    document.querySelectorAll('[data-emoji-tg-import-open]').forEach((btn) => {
+        btn.addEventListener('click', openTgImportModal);
+    });
+    document.querySelectorAll('[data-emoji-tg-import-close]').forEach((btn) => {
+        btn.addEventListener('click', closeTgImportModal);
+    });
+
+    tgImportModal?.querySelectorAll('[data-tg-tab]').forEach((tabBtn) => {
+        tabBtn.addEventListener('click', () => {
+            const activeTab = tabBtn.getAttribute('data-tg-tab');
+            tgImportModal.querySelectorAll('[data-tg-tab]').forEach((b) => {
+                const isThis = b.getAttribute('data-tg-tab') === activeTab;
+                b.className = `button ${isThis ? 'primary' : 'secondary'} sm`;
+                b.setAttribute('aria-selected', isThis ? 'true' : 'false');
+            });
+            tgImportModal.querySelectorAll('[data-tg-panel]').forEach((panel) => {
+                panel.hidden = panel.getAttribute('data-tg-panel') !== activeTab;
+            });
+        });
+    });
+
+    tgLoadPackBtn?.addEventListener('click', () => loadPackItems(tgPackInput?.value));
+
+    tgLoadInstalledBtn?.addEventListener('click', async () => {
+        const accountId = tgAccountSelect?.value || '';
+        setTgFeedback('', '');
+        tgLoadInstalledBtn.disabled = true;
+        try {
+            const payload = await window.TeleSenderApp.fetchJson(`${tgPacksUrl}?account_id=${encodeURIComponent(accountId)}`, { method: 'GET' });
+            const packs = Array.isArray(payload.packs) ? payload.packs : [];
+            if (tgInstalledPacksBox) {
+                tgInstalledPacksBox.hidden = false;
+                tgInstalledPacksBox.innerHTML = packs.length === 0
+                    ? '<span class="small muted">Chưa có bộ custom emoji nào được cài trên tài khoản này.</span>'
+                    : packs.map((p) => `<button type="button" class="button secondary sm" data-tg-pick-pack="${escapeHtml(p.short_name)}">${escapeHtml(p.title)} (${Number(p.count || 0)})</button>`).join('');
+            }
+        } catch (error) {
+            setTgFeedback('error', error?.message || 'Không thể tải danh sách bộ emoji.');
+        } finally {
+            tgLoadInstalledBtn.disabled = false;
+        }
+    });
+
+    tgInstalledPacksBox?.addEventListener('click', (event) => {
+        const btn = event.target instanceof Element ? event.target.closest('[data-tg-pick-pack]') : null;
+        if (!btn) return;
+        const shortName = btn.getAttribute('data-tg-pick-pack') || '';
+        if (tgPackInput) tgPackInput.value = shortName;
+        loadPackItems(shortName);
+    });
+
+    tgScanSavedBtn?.addEventListener('click', async () => {
+        const accountId = tgAccountSelect?.value || '';
+        setTgFeedback('', '');
+        tgScanSavedBtn.disabled = true;
+        try {
+            const payload = await window.TeleSenderApp.fetchJson(`${tgSavedScanUrl}?account_id=${encodeURIComponent(accountId)}`, { method: 'GET' });
+            renderTgItems(payload.items || []);
+            setTgFeedback('success', payload.message || 'Đã quét Saved Messages.');
+        } catch (error) {
+            setTgFeedback('error', error?.message || 'Không thể quét Saved Messages.');
+        } finally {
+            tgScanSavedBtn.disabled = false;
+        }
+    });
+
+    tgItemsGrid?.addEventListener('change', (event) => {
+        if (event.target instanceof Element && event.target.matches('[data-tg-item-check]')) {
+            updateTgSelectionCount();
+        }
+    });
+
+    tgSelectNewBtn?.addEventListener('click', () => {
+        tgItemsGrid?.querySelectorAll('[data-tg-item-check]:not(:disabled)').forEach((cb) => { cb.checked = true; });
+        updateTgSelectionCount();
+    });
+
+    tgDeselectAllBtn?.addEventListener('click', () => {
+        tgItemsGrid?.querySelectorAll('[data-tg-item-check]').forEach((cb) => { cb.checked = false; });
+        updateTgSelectionCount();
+    });
+
+    tgSubmitBtn?.addEventListener('click', async () => {
+        const selected = [];
+        tgItemsGrid?.querySelectorAll('[data-tg-item-index]').forEach((row) => {
+            const cb = row.querySelector('[data-tg-item-check]');
+            if (!cb || !cb.checked || cb.disabled) return;
+            const idx = Number(row.getAttribute('data-tg-item-index'));
+            const item = tgLoadedItems[idx];
+            if (!item) return;
+            const nameInput = row.querySelector('[data-tg-item-name]');
+            selected.push({
+                name: String(nameInput?.value || item.suggested_name || '').trim(),
+                emoji_identifier: item.emoji_identifier,
+                fallback_emoji: item.fallback_emoji,
+            });
+        });
+
+        if (selected.length === 0) return;
+
+        tgSubmitBtn.disabled = true;
+        try {
+            const formData = new FormData();
+            formData.append('_token', csrfToken);
+            formData.append('items', JSON.stringify(selected));
+            const payload = await window.TeleSenderApp.fetchJson(tgImportUrl, {
+                method: 'POST',
+                body: formData,
+            });
+            closeTgImportModal();
+            window.TeleSenderApp.showFlash('success', payload.message || 'Đã import custom emoji từ Telegram.');
+            await window.TeleSenderApp.refreshRegions(['[data-live-region="custom-emojis-shell"]']);
+        } catch (error) {
+            setTgFeedback('error', error?.message || 'Không thể import emoji từ Telegram.');
+        } finally {
+            updateTgSelectionCount();
         }
     });
 })();

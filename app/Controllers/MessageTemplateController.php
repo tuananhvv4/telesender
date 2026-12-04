@@ -135,6 +135,108 @@ class MessageTemplateController extends Controller
         $this->redirectWith('/templates', success: 'Đã cập nhật message template.');
     }
 
+    public function clone(Request $request): void
+    {
+        $userId = (int) auth()->id();
+        $template = $this->templates->findForUser((int) $request->input('id'), $userId);
+
+        if ($template === null) {
+            abort404();
+        }
+
+        $clonedName = $this->buildCloneName((string) ($template['name'] ?? ''));
+        $isForward = ($template['mode'] ?? 'text') === 'forward';
+        $now = gmdate('Y-m-d H:i:s');
+        $clonedSnapshot = null;
+
+        $clonedId = app()->db()->transaction(function () use ($userId, $template, $clonedName, $isForward, $now, &$clonedSnapshot): int {
+            $newId = $this->templates->create([
+                'user_id' => $userId,
+                'label_id' => $template['label_id'] !== null ? (int) $template['label_id'] : null,
+                'name' => $clonedName,
+                'body' => (string) ($template['body'] ?? ''),
+                'parse_mode' => (string) ($template['parse_mode'] ?? 'HTML'),
+                'mode' => (string) ($template['mode'] ?? 'text'),
+                'source_account_id' => $template['source_account_id'] !== null ? (int) $template['source_account_id'] : null,
+                'source_message_id' => $template['source_message_id'] !== null ? (int) $template['source_message_id'] : null,
+                'source_message_ids_json' => $template['source_message_ids_json'] ?? null,
+                'source_preview' => $template['source_preview'] ?? null,
+                'source_media_type' => $template['source_media_type'] ?? null,
+                'source_message_date' => $template['source_message_date'] ?? null,
+                'origin' => 'manual',
+                'is_active' => (int) ($template['is_active'] ?? 1),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            if ($isForward) {
+                $snapshots = (new SavedMessageSnapshot())->forTemplates($userId, [(int) $template['id']]);
+                $sourceSnapshot = $snapshots[(int) $template['id']] ?? null;
+                if ($sourceSnapshot !== null) {
+                    $snapshotId = (new SavedMessageSnapshot())->create([
+                        'user_id' => $userId,
+                        'telegram_account_id' => $sourceSnapshot['telegram_account_id'] !== null ? (int) $sourceSnapshot['telegram_account_id'] : null,
+                        'template_id' => $newId,
+                        'telegram_message_id' => (int) ($sourceSnapshot['telegram_message_id'] ?? 0),
+                        'grouped_id' => $sourceSnapshot['grouped_id'] ?? null,
+                        'message_text' => $sourceSnapshot['message_text'] ?? null,
+                        'entities_json' => $sourceSnapshot['entities_json'] ?? null,
+                        'media_type' => $sourceSnapshot['media_type'] ?? null,
+                        'media_file_name' => $sourceSnapshot['media_file_name'] ?? null,
+                        'media_mime_type' => $sourceSnapshot['media_mime_type'] ?? null,
+                        'media_size' => $sourceSnapshot['media_size'] !== null ? (int) $sourceSnapshot['media_size'] : null,
+                        'media_source_json' => $sourceSnapshot['media_source_json'] ?? null,
+                        'telegram_created_at' => $sourceSnapshot['telegram_created_at'] ?? null,
+                        'raw_type' => $sourceSnapshot['raw_type'] ?? null,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                    $clonedSnapshot = array_merge($sourceSnapshot, [
+                        'id' => $snapshotId,
+                        'template_id' => $newId,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
+            }
+
+            return $newId;
+        });
+
+        $this->redirectWith(
+            '/templates',
+            success: 'Đã nhân bản mẫu tin nhắn.',
+            payload: [
+                'template' => [
+                    'id' => $clonedId,
+                    'name' => $clonedName,
+                    'label_id' => $template['label_id'] !== null ? (int) $template['label_id'] : null,
+                    'body' => (string) ($template['body'] ?? ''),
+                    'parse_mode' => (string) ($template['parse_mode'] ?? 'HTML'),
+                    'mode' => (string) ($template['mode'] ?? 'text'),
+                    'is_active' => (int) ($template['is_active'] ?? 1),
+                    'saved_snapshot' => $clonedSnapshot,
+                ],
+            ]
+        );
+    }
+
+    private function buildCloneName(string $name): string
+    {
+        $suffix = ' (Bản sao)';
+        $base = trim($name);
+        if ($base === '') {
+            return 'Mẫu tin nhắn' . $suffix;
+        }
+
+        $maxBaseLength = 190 - mb_strlen($suffix);
+        if (mb_strlen($base) > $maxBaseLength) {
+            $base = rtrim(mb_substr($base, 0, $maxBaseLength));
+        }
+
+        return $base . $suffix;
+    }
+
     public function storeForward(Request $request): void
     {
         $userId = (int) auth()->id();

@@ -717,6 +717,172 @@ class TelegramService
         ];
     }
 
+    public function getInstalledCustomEmojiPacks(array $account): array
+    {
+        $api = $this->startedClient($account);
+        $result = $api->messages->getEmojiStickers(hash: []);
+        $packs = [];
+
+        foreach ((array) ($result['sets'] ?? []) as $set) {
+            if (!is_array($set)) {
+                continue;
+            }
+            $shortName = trim((string) ($set['short_name'] ?? ''));
+            if ($shortName === '') {
+                continue;
+            }
+            $packs[] = [
+                'id' => (string) ($set['id'] ?? ''),
+                'title' => trim((string) ($set['title'] ?? '')) ?: $shortName,
+                'short_name' => $shortName,
+                'count' => max(0, (int) ($set['count'] ?? 0)),
+            ];
+        }
+
+        return $packs;
+    }
+
+    public function getCustomEmojiPackItems(array $account, string $packInput): array
+    {
+        $shortName = $this->extractEmojiPackShortName($packInput);
+        $api = $this->startedClient($account);
+        $result = $api->messages->getStickerSet(
+            stickerset: ['_' => 'inputStickerSetShortName', 'short_name' => $shortName],
+            hash: 0
+        );
+
+        $set = is_array($result['set'] ?? null) ? $result['set'] : [];
+        $setTitle = trim((string) ($set['title'] ?? '')) ?: $shortName;
+        $setShortName = trim((string) ($set['short_name'] ?? '')) ?: $shortName;
+        $items = [];
+        $seen = [];
+
+        foreach ((array) ($result['documents'] ?? []) as $index => $document) {
+            if (!is_array($document) || ($document['_'] ?? '') !== 'document' || empty($document['id'])) {
+                continue;
+            }
+
+            $emojiId = (string) $document['id'];
+            if (isset($seen[$emojiId])) {
+                continue;
+            }
+            $seen[$emojiId] = true;
+
+            $alt = '';
+            foreach ((array) ($document['attributes'] ?? []) as $attribute) {
+                if (is_array($attribute) && ($attribute['_'] ?? '') === 'documentAttributeCustomEmoji') {
+                    $alt = trim((string) ($attribute['alt'] ?? ''));
+                    break;
+                }
+            }
+            if ($alt === '') {
+                $alt = '✨';
+            }
+
+            $items[] = [
+                'emoji_identifier' => $emojiId,
+                'fallback_emoji' => $alt,
+                'suggested_name' => $setShortName . ' ' . ($index + 1),
+            ];
+        }
+
+        return [
+            'set' => [
+                'title' => $setTitle,
+                'short_name' => $setShortName,
+            ],
+            'items' => $items,
+        ];
+    }
+
+    public function scanSavedMessagesCustomEmojis(array $account, int $limit = 50): array
+    {
+        $api = $this->startedClient($account);
+        $result = $api->messages->getHistory(
+            peer: 'me',
+            offset_id: 0,
+            offset_date: 0,
+            add_offset: 0,
+            limit: max(1, min(100, $limit)),
+            max_id: 0,
+            min_id: 0,
+            hash: []
+        );
+
+        $items = [];
+        $seen = [];
+        $counter = 0;
+
+        foreach ((array) ($result['messages'] ?? []) as $message) {
+            if (!is_array($message)) {
+                continue;
+            }
+
+            $text = (string) ($message['message'] ?? '');
+            foreach ((array) ($message['entities'] ?? []) as $entity) {
+                if (!is_array($entity) || ($entity['_'] ?? '') !== 'messageEntityCustomEmoji') {
+                    continue;
+                }
+
+                $docId = trim((string) ($entity['document_id'] ?? ''));
+                if ($docId === '' || isset($seen[$docId])) {
+                    continue;
+                }
+                $seen[$docId] = true;
+                $counter++;
+
+                $offset = max(0, (int) ($entity['offset'] ?? 0));
+                $length = max(1, (int) ($entity['length'] ?? 1));
+                $fallback = trim($this->sliceUtf16Substring($text, $offset, $length));
+                if ($fallback === '') {
+                    $fallback = '✨';
+                }
+
+                $items[] = [
+                    'emoji_identifier' => $docId,
+                    'fallback_emoji' => $fallback,
+                    'suggested_name' => 'Saved Emoji ' . $counter,
+                ];
+            }
+        }
+
+        return $items;
+    }
+
+    private function extractEmojiPackShortName(string $input): string
+    {
+        $value = trim($input);
+        if ($value === '') {
+            throw new RuntimeException('Hãy nhập link bộ emoji (t.me/addemoji/...) hoặc tên ngắn của bộ.');
+        }
+
+        if (preg_match('~(?:https?://)?(?:t|telegram)\.me/addemoji/([a-zA-Z0-9_]{3,64})~i', $value, $matches) === 1) {
+            return $matches[1];
+        }
+
+        $value = ltrim($value, '@');
+        if (preg_match('/^[a-zA-Z0-9_]{3,64}$/', $value) === 1) {
+            return $value;
+        }
+
+        throw new RuntimeException('Link hoặc tên bộ emoji không hợp lệ. Ví dụ: https://t.me/addemoji/TenBoEmoji');
+    }
+
+    private function sliceUtf16Substring(string $text, int $offset, int $length): string
+    {
+        if ($text === '' || $length <= 0) {
+            return '';
+        }
+
+        $utf16 = mb_convert_encoding($text, 'UTF-16LE', 'UTF-8');
+        $slice = substr($utf16, $offset * 2, $length * 2);
+        if ($slice === '' || $slice === false) {
+            return '';
+        }
+
+        return (string) mb_convert_encoding($slice, 'UTF-8', 'UTF-16LE');
+    }
+
     private function resolveDialogAccessInfo(object $api, int $dialogId): array
     {
         try {
