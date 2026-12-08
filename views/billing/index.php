@@ -130,7 +130,7 @@ $orderStatusBadge = static fn (string $status): array => match ($status) {
                             <div class="small muted" style="margin-bottom: 12px;"><?= e((string) $preview['summary_text']) ?></div>
                         <?php endif; ?>
 
-                        <form method="post" action="<?= e(url('/billing/orders')) ?>" data-plan-checkout-form>
+                        <form method="post" action="<?= e(url('/billing/orders')) ?>" data-plan-checkout-form data-plan-id="<?= e((string) $planId) ?>">
                             <?= csrf_field() ?>
                             <input type="hidden" name="plan_id" value="<?= e((string) $planId) ?>">
                             <button class="button primary sm" type="submit" data-loading-text="Đang tạo mã QR...">
@@ -250,209 +250,245 @@ $orderStatusBadge = static fn (string $status): array => match ($status) {
 </template>
 
 <script>
-document.addEventListener('DOMContentLoaded', () => {
 (function () {
-    const template = document.getElementById('billing_payment_modal_template');
-    if (!template || !window.TeleSenderCrudModal || !window.TeleSenderApp) {
-        return;
-    }
-
-    let pendingOrders = window.TeleSenderApp.readJsonScript('[data-pending-orders]', {}) || {};
-    let activePollTimer = null;
-
-    function stopActivePolling() {
-        if (activePollTimer !== null) {
-            clearInterval(activePollTimer);
-            activePollTimer = null;
-        }
-    }
-
-    function bindCopyButton(button, getValue) {
-        if (!button) {
+    function initBillingModal() {
+        const template = document.getElementById('billing_payment_modal_template');
+        if (!template || !window.TeleSenderCrudModal || !window.TeleSenderApp) {
             return;
         }
-        button.addEventListener('click', () => {
-            const text = String(getValue() || '');
-            if (!text || !navigator.clipboard) {
+
+        let pendingOrders = window.TeleSenderApp.readJsonScript('[data-pending-orders]', {}) || {};
+        let activePollTimer = null;
+
+        function sameOriginPath(urlValue) {
+            try {
+                const parsed = new URL(String(urlValue || ''), window.location.origin);
+                return parsed.pathname + parsed.search;
+            } catch (error) {
+                return String(urlValue || '');
+            }
+        }
+
+        function findPendingOrderForPlan(planId) {
+            const targetId = Number(planId || 0);
+            if (!targetId) {
+                return null;
+            }
+            const ordersList = Object.values(pendingOrders);
+            for (let i = 0; i < ordersList.length; i += 1) {
+                const item = ordersList[i];
+                if (item && Number(item.plan_id || 0) === targetId && String(item.status || 'pending') === 'pending') {
+                    return item;
+                }
+            }
+            return null;
+        }
+
+        function stopActivePolling() {
+            if (activePollTimer !== null) {
+                clearInterval(activePollTimer);
+                activePollTimer = null;
+            }
+        }
+
+        function bindCopyButton(button, getValue) {
+            if (!button) {
                 return;
             }
-            navigator.clipboard.writeText(text).then(() => {
-                const original = button.textContent;
-                button.textContent = 'Đã chép';
-                setTimeout(() => {
-                    button.textContent = original;
-                }, 1500);
-            });
-        });
-    }
-
-    function openPaymentModal(order) {
-        if (!order || !order.order_code) {
-            return;
-        }
-
-        stopActivePolling();
-
-        const fragment = template.content.cloneNode(true);
-        const wrapper = document.createElement('div');
-        wrapper.appendChild(fragment);
-
-        const root = wrapper.querySelector('[data-payment-modal-root]');
-        const amountEl = wrapper.querySelector('[data-modal-amount]');
-        const codeEl = wrapper.querySelector('[data-modal-order-code]');
-        const bankEl = wrapper.querySelector('[data-modal-bank]');
-        const accountEl = wrapper.querySelector('[data-modal-account]');
-        const accountNameRow = wrapper.querySelector('[data-modal-account-name-row]');
-        const accountNameEl = wrapper.querySelector('[data-modal-account-name]');
-        const expiresEl = wrapper.querySelector('[data-modal-expires]');
-        const qrImg = wrapper.querySelector('[data-modal-qr-img]');
-        const orderIdInput = wrapper.querySelector('[data-modal-order-id]');
-        const cancelForm = wrapper.querySelector('[data-modal-cancel-form]');
-        const statusBadge = wrapper.querySelector('[data-modal-status-badge]');
-        const pollHint = wrapper.querySelector('[data-modal-poll-hint]');
-
-        if (amountEl) amountEl.textContent = order.amount_label || '';
-        if (codeEl) codeEl.textContent = order.order_code || '';
-        if (bankEl) bankEl.textContent = order.bank_code || '';
-        if (accountEl) accountEl.textContent = order.account_number || '';
-        if (accountNameRow && accountNameEl) {
-            if (order.account_name) {
-                accountNameEl.textContent = order.account_name;
-                accountNameRow.hidden = false;
-            } else {
-                accountNameRow.hidden = true;
-            }
-        }
-        if (expiresEl) expiresEl.textContent = order.expires_at_label || '';
-        if (qrImg) {
-            qrImg.src = order.qr_url || '';
-            qrImg.alt = 'VietQR ' + order.order_code;
-        }
-        if (orderIdInput) orderIdInput.value = String(order.id || '');
-
-        bindCopyButton(wrapper.querySelector('[data-copy-btn="code"]'), () => order.order_code);
-        bindCopyButton(wrapper.querySelector('[data-copy-btn="account"]'), () => order.account_number);
-
-        if (cancelForm) {
-            cancelForm.addEventListener('submit', async (event) => {
-                event.preventDefault();
-                stopActivePolling();
-                await window.TeleSenderApp.submitAjaxForm(cancelForm, {
-                    closeCrudModalOnSuccess: true,
-                    refreshRegionsOnSuccess: ['[data-live-region="billing-history-panel"]'],
+            button.addEventListener('click', () => {
+                const text = String(getValue() || '');
+                if (!text || !navigator.clipboard) {
+                    return;
+                }
+                navigator.clipboard.writeText(text).then(() => {
+                    const original = button.textContent;
+                    button.textContent = 'Đã chép';
+                    setTimeout(() => {
+                        button.textContent = original;
+                    }, 1500);
                 });
             });
         }
 
-        window.TeleSenderCrudModal.open({
-            title: 'Thanh toán đơn ' + order.order_code,
-            description: order.plan_name_snapshot || 'Quét mã VietQR để thanh toán tự động',
-            size: 'lg',
-            content: wrapper,
-        });
-
-        if (order.status_url && root) {
-            activePollTimer = setInterval(() => {
-                if (!document.body.contains(root)) {
-                    stopActivePolling();
-                    return;
-                }
-                fetch(order.status_url, {
-                    headers: {
-                        'Accept': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                    },
-                })
-                .then((response) => response.json())
-                .then((data) => {
-                    if (!data || !data.ok) {
-                        return;
-                    }
-                    if (data.status === 'paid') {
-                        stopActivePolling();
-                        if (statusBadge) {
-                            statusBadge.className = 'badge success';
-                            statusBadge.textContent = 'Đã thanh toán';
-                        }
-                        if (pollHint) {
-                            pollHint.textContent = 'Thanh toán thành công! Đang chuyển về trang chủ...';
-                        }
-                        setTimeout(() => {
-                            window.location.href = data.redirect || '/';
-                        }, 1200);
-                    } else if (data.status === 'expired' && statusBadge && pollHint) {
-                        statusBadge.className = 'badge danger';
-                        statusBadge.textContent = 'Quá hạn QR';
-                        pollHint.textContent = 'Mã QR đã quá hạn giữ. Nếu bạn đã chuyển khoản đúng mã và số tiền, hệ thống vẫn tự kích hoạt khi nhận webhook.';
-                    }
-                })
-                .catch(() => {});
-            }, 4000);
-        }
-    }
-
-    document.addEventListener('submit', async (event) => {
-        const form = event.target instanceof Element ? event.target.closest('[data-plan-checkout-form]') : null;
-        if (!form) {
-            return;
-        }
-        event.preventDefault();
-
-        const submitBtn = form.querySelector('button[type="submit"]');
-        const originalText = submitBtn ? submitBtn.textContent : '';
-        if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.textContent = submitBtn.getAttribute('data-loading-text') || 'Đang tạo đơn...';
-        }
-
-        try {
-            const response = await fetch(form.action, {
-                method: 'POST',
-                body: new FormData(form),
-                headers: {
-                    'Accept': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-            });
-            const data = await response.json();
-            if (!response.ok || !data || !data.ok || !data.order) {
-                window.TeleSenderApp.showFlash('error', (data && data.message) || 'Không thể tạo đơn thanh toán.');
+        function openPaymentModal(order) {
+            if (!order || !order.order_code) {
                 return;
             }
 
-            pendingOrders[String(data.order.order_code)] = data.order;
-            openPaymentModal(data.order);
+            stopActivePolling();
 
-            if (typeof window.TeleSenderApp.refreshRegions === 'function') {
-                window.TeleSenderApp.refreshRegions(['[data-live-region="billing-history-panel"]']);
+            const fragment = template.content.cloneNode(true);
+            const wrapper = document.createElement('div');
+            wrapper.appendChild(fragment);
+
+            const root = wrapper.querySelector('[data-payment-modal-root]');
+            const amountEl = wrapper.querySelector('[data-modal-amount]');
+            const codeEl = wrapper.querySelector('[data-modal-order-code]');
+            const bankEl = wrapper.querySelector('[data-modal-bank]');
+            const accountEl = wrapper.querySelector('[data-modal-account]');
+            const accountNameRow = wrapper.querySelector('[data-modal-account-name-row]');
+            const accountNameEl = wrapper.querySelector('[data-modal-account-name]');
+            const expiresEl = wrapper.querySelector('[data-modal-expires]');
+            const qrImg = wrapper.querySelector('[data-modal-qr-img]');
+            const orderIdInput = wrapper.querySelector('[data-modal-order-id]');
+            const cancelForm = wrapper.querySelector('[data-modal-cancel-form]');
+            const statusBadge = wrapper.querySelector('[data-modal-status-badge]');
+            const pollHint = wrapper.querySelector('[data-modal-poll-hint]');
+
+            if (amountEl) amountEl.textContent = order.amount_label || '';
+            if (codeEl) codeEl.textContent = order.order_code || '';
+            if (bankEl) bankEl.textContent = order.bank_code || '';
+            if (accountEl) accountEl.textContent = order.account_number || '';
+            if (accountNameRow && accountNameEl) {
+                if (order.account_name) {
+                    accountNameEl.textContent = order.account_name;
+                    accountNameRow.hidden = false;
+                } else {
+                    accountNameRow.hidden = true;
+                }
             }
-        } catch (error) {
-            window.TeleSenderApp.showFlash('error', 'Không thể kết nối máy chủ để tạo đơn thanh toán.');
-        } finally {
+            if (expiresEl) expiresEl.textContent = order.expires_at_label || '';
+            if (qrImg) {
+                qrImg.src = order.qr_url || '';
+                qrImg.alt = 'VietQR ' + order.order_code;
+            }
+            if (orderIdInput) orderIdInput.value = String(order.id || '');
+
+            bindCopyButton(wrapper.querySelector('[data-copy-btn="code"]'), () => order.order_code);
+            bindCopyButton(wrapper.querySelector('[data-copy-btn="account"]'), () => order.account_number);
+
+            if (cancelForm) {
+                cancelForm.action = sameOriginPath(cancelForm.getAttribute('action') || '/billing/orders/cancel');
+                cancelForm.addEventListener('submit', async (event) => {
+                    event.preventDefault();
+                    stopActivePolling();
+                    await window.TeleSenderApp.submitAjaxForm(cancelForm, {
+                        closeCrudModalOnSuccess: true,
+                        refreshRegionsOnSuccess: ['[data-live-region="billing-history-panel"]'],
+                        onSuccess: () => {
+                            delete pendingOrders[String(order.order_code)];
+                        },
+                    });
+                });
+            }
+
+            window.TeleSenderCrudModal.open({
+                title: 'Thanh toán đơn ' + order.order_code,
+                description: order.plan_name_snapshot || 'Quét mã VietQR để thanh toán tự động',
+                size: 'lg',
+                content: wrapper,
+            });
+
+            if (order.status_url && root) {
+                const statusEndpoint = sameOriginPath(order.status_url);
+                activePollTimer = setInterval(() => {
+                    if (!document.body.contains(root)) {
+                        stopActivePolling();
+                        return;
+                    }
+                    window.TeleSenderApp.fetchJson(statusEndpoint, {
+                        method: 'GET',
+                    })
+                    .then((data) => {
+                        if (!data || !data.ok) {
+                            return;
+                        }
+                        if (data.status === 'paid') {
+                            stopActivePolling();
+                            if (statusBadge) {
+                                statusBadge.className = 'badge success';
+                                statusBadge.textContent = 'Đã thanh toán';
+                            }
+                            if (pollHint) {
+                                pollHint.textContent = 'Thanh toán thành công! Đang chuyển về trang chủ...';
+                            }
+                            setTimeout(() => {
+                                window.location.href = data.redirect || '/';
+                            }, 1200);
+                        } else if (data.status === 'expired' && statusBadge && pollHint) {
+                            statusBadge.className = 'badge danger';
+                            statusBadge.textContent = 'Quá hạn QR';
+                            pollHint.textContent = 'Mã QR đã quá hạn giữ. Nếu bạn đã chuyển khoản đúng mã và số tiền, hệ thống vẫn tự kích hoạt khi nhận webhook.';
+                        }
+                    })
+                    .catch(() => {});
+                }, 4000);
+            }
+        }
+
+        document.addEventListener('submit', async (event) => {
+            const form = event.target instanceof Element ? event.target.closest('[data-plan-checkout-form]') : null;
+            if (!form) {
+                return;
+            }
+            event.preventDefault();
+
+            const existingOrder = findPendingOrderForPlan(form.getAttribute('data-plan-id'));
+            if (existingOrder) {
+                openPaymentModal(existingOrder);
+                return;
+            }
+
+            const submitBtn = form.querySelector('button[type="submit"]');
+            const originalText = submitBtn ? submitBtn.textContent : '';
             if (submitBtn) {
-                submitBtn.disabled = false;
-                submitBtn.textContent = originalText;
+                submitBtn.disabled = true;
+                submitBtn.textContent = submitBtn.getAttribute('data-loading-text') || 'Đang tạo đơn...';
             }
-        }
-    });
 
-    document.addEventListener('click', (event) => {
-        const button = event.target instanceof Element ? event.target.closest('[data-open-payment-order]') : null;
-        if (!button) {
-            return;
-        }
-        const code = button.getAttribute('data-open-payment-order') || '';
-        const order = pendingOrders[code] || null;
-        if (!order) {
-            window.TeleSenderApp.showFlash('error', 'Không tìm thấy thông tin đơn thanh toán.');
-            return;
-        }
-        openPaymentModal(order);
-    });
+            try {
+                const data = await window.TeleSenderApp.fetchJson(
+                    sameOriginPath(form.getAttribute('action') || '/billing/orders'),
+                    {
+                        method: 'POST',
+                        body: new FormData(form),
+                    }
+                );
 
-    document.addEventListener('app:regions:refreshed', () => {
-        pendingOrders = window.TeleSenderApp.readJsonScript('[data-pending-orders]', {}) || {};
-    });
+                if (!data || !data.order) {
+                    window.TeleSenderApp.showFlash('error', (data && data.message) || 'Không thể tạo đơn thanh toán.');
+                    return;
+                }
+
+                pendingOrders[String(data.order.order_code)] = data.order;
+                openPaymentModal(data.order);
+
+                if (typeof window.TeleSenderApp.refreshRegions === 'function') {
+                    window.TeleSenderApp.refreshRegions(['[data-live-region="billing-history-panel"]']);
+                }
+            } catch (error) {
+                window.TeleSenderApp.showFlash('error', (error && error.message) || 'Không thể kết nối máy chủ để tạo đơn thanh toán.');
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = originalText;
+                }
+            }
+        });
+
+        document.addEventListener('click', (event) => {
+            const button = event.target instanceof Element ? event.target.closest('[data-open-payment-order]') : null;
+            if (!button) {
+                return;
+            }
+            const code = button.getAttribute('data-open-payment-order') || '';
+            const order = pendingOrders[code] || null;
+            if (!order) {
+                window.TeleSenderApp.showFlash('error', 'Không tìm thấy thông tin đơn thanh toán.');
+                return;
+            }
+            openPaymentModal(order);
+        });
+
+        document.addEventListener('app:regions:refreshed', () => {
+            pendingOrders = window.TeleSenderApp.readJsonScript('[data-pending-orders]', {}) || {};
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initBillingModal);
+    } else {
+        initBillingModal();
+    }
 })();
-});
 </script>

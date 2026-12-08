@@ -72,6 +72,10 @@ class BillingController extends Controller
                     $pendingOrderPayloads[(string) $item['order_code']] = $this->serializeOrderForModal($item, $settingsMap, $billing);
                 }
             }
+            $latestPending = $this->orders->findLatestPendingForUser((int) $user['id']);
+            if ($latestPending !== null) {
+                $pendingOrderPayloads[(string) $latestPending['order_code']] = $this->serializeOrderForModal($latestPending, $settingsMap, $billing);
+            }
         }
 
         $this->render('billing/index', [
@@ -190,6 +194,7 @@ class BillingController extends Controller
 
         return [
             'id' => (int) ($order['id'] ?? 0),
+            'plan_id' => (int) ($order['plan_id'] ?? 0),
             'order_code' => $orderCode,
             'plan_name_snapshot' => (string) ($order['plan_name_snapshot'] ?? ''),
             'amount_vnd' => (int) ($order['amount_vnd'] ?? 0),
@@ -197,7 +202,7 @@ class BillingController extends Controller
             'expires_at_label' => !empty($order['expires_at']) ? fmt_datetime((string) $order['expires_at']) : '',
             'status' => (string) ($order['status'] ?? 'pending'),
             'qr_url' => $billing->vietQrUrl($order, $settingsMap),
-            'status_url' => url('/billing/orders/status?code=' . urlencode($orderCode)),
+            'status_url' => '/billing/orders/status?code=' . urlencode($orderCode),
             'bank_code' => (string) ($settingsMap['sepay_bank_code'] ?? ''),
             'account_number' => (string) ($settingsMap['sepay_account_number'] ?? ''),
             'account_name' => (string) ($settingsMap['sepay_account_name'] ?? ''),
