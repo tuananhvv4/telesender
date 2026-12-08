@@ -59,16 +59,20 @@ class BillingController extends Controller
             }
         }
 
-        $pendingOrder = $this->orders->findLatestPendingForUser((int) $user['id']);
-        $pendingQrUrl = ($pendingOrder !== null && $billingReady)
-            ? $billing->vietQrUrl($pendingOrder, $settingsMap)
-            : null;
-
         $history = $this->orders->paginateForUser(
             (int) $user['id'],
             (int) $request->query('page', 1),
             pagination_per_page(10, [10, 15, 20, 30])
         );
+
+        $pendingOrderPayloads = [];
+        if ($billingReady) {
+            foreach ($history['items'] as $item) {
+                if ((string) ($item['status'] ?? '') === 'pending') {
+                    $pendingOrderPayloads[(string) $item['order_code']] = $this->serializeOrderForModal($item, $settingsMap, $billing);
+                }
+            }
+        }
 
         $this->render('billing/index', [
             'title' => 'Gia hạn & Gói dịch vụ',
@@ -76,8 +80,7 @@ class BillingController extends Controller
             'currentPlan' => $currentPlan,
             'plans' => $activePlans,
             'planPreviews' => $planPreviews,
-            'pendingOrder' => $pendingOrder,
-            'pendingQrUrl' => $pendingQrUrl,
+            'pendingOrderPayloads' => $pendingOrderPayloads,
             'settingsMap' => $settingsMap,
             'billingReady' => $billingReady,
             'canSelfPay' => $canSelfPay,
@@ -93,12 +96,18 @@ class BillingController extends Controller
     {
         $user = auth()->user();
         if ($user === null) {
+            if ($request->expectsJson()) {
+                $this->jsonError('Vui lòng đăng nhập lại.', status: 401);
+            }
             redirect('/login');
         }
 
         $planId = (int) $request->input('plan_id', 0);
         $plan = $this->plans->find($planId);
         if ($plan === null) {
+            if ($request->expectsJson()) {
+                $this->jsonError('Không tìm thấy gói dịch vụ đã chọn.', status: 422);
+            }
             $this->redirectWith('/billing', error: 'Không tìm thấy gói dịch vụ đã chọn.');
         }
 
@@ -108,7 +117,16 @@ class BillingController extends Controller
         try {
             $order = $billing->createOrder($user, $plan, $settingsMap);
         } catch (Throwable $exception) {
+            if ($request->expectsJson()) {
+                $this->jsonError($exception->getMessage(), status: 422);
+            }
             $this->redirectWith('/billing', error: $exception->getMessage());
+        }
+
+        if ($request->expectsJson()) {
+            $this->jsonSuccess('Đã tạo đơn thanh toán ' . $order['order_code'] . '.', [
+                'order' => $this->serializeOrderForModal($order, $settingsMap, $billing),
+            ]);
         }
 
         $this->redirectWith('/billing', success: 'Đã tạo đơn thanh toán ' . $order['order_code'] . '. Vui lòng quét mã QR để hoàn tất.');
@@ -164,5 +182,25 @@ class BillingController extends Controller
         ]);
 
         $this->redirectWith('/billing', success: 'Đã hủy đơn thanh toán ' . $order['order_code'] . '.');
+    }
+
+    private function serializeOrderForModal(array $order, array $settingsMap, BillingService $billing): array
+    {
+        $orderCode = (string) ($order['order_code'] ?? '');
+
+        return [
+            'id' => (int) ($order['id'] ?? 0),
+            'order_code' => $orderCode,
+            'plan_name_snapshot' => (string) ($order['plan_name_snapshot'] ?? ''),
+            'amount_vnd' => (int) ($order['amount_vnd'] ?? 0),
+            'amount_label' => fmt_vnd((int) ($order['amount_vnd'] ?? 0)),
+            'expires_at_label' => !empty($order['expires_at']) ? fmt_datetime((string) $order['expires_at']) : '',
+            'status' => (string) ($order['status'] ?? 'pending'),
+            'qr_url' => $billing->vietQrUrl($order, $settingsMap),
+            'status_url' => url('/billing/orders/status?code=' . urlencode($orderCode)),
+            'bank_code' => (string) ($settingsMap['sepay_bank_code'] ?? ''),
+            'account_number' => (string) ($settingsMap['sepay_account_number'] ?? ''),
+            'account_name' => (string) ($settingsMap['sepay_account_name'] ?? ''),
+        ];
     }
 }

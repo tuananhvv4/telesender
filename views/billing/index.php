@@ -6,8 +6,7 @@ $user = $user ?? [];
 $currentPlan = $currentPlan ?? null;
 $plans = $plans ?? [];
 $planPreviews = $planPreviews ?? [];
-$pendingOrder = $pendingOrder ?? null;
-$pendingQrUrl = $pendingQrUrl ?? null;
+$pendingOrderPayloads = $pendingOrderPayloads ?? [];
 $settingsMap = $settingsMap ?? [];
 $billingReady = (bool) ($billingReady ?? false);
 $canSelfPay = (bool) ($canSelfPay ?? false);
@@ -74,67 +73,6 @@ $orderStatusBadge = static fn (string $status): array => match ($status) {
             <p class="muted" style="margin-top: 10px;">Tài khoản của bạn hiện đang ở trạng thái không giới hạn thời gian hoặc chưa kích hoạt, không cần tự thanh toán gói.</p>
         </section>
     <?php else: ?>
-        <?php if ($pendingOrder !== null): ?>
-            <section class="panel" id="pending_payment_panel" data-order-code="<?= e((string) $pendingOrder['order_code']) ?>" data-status-url="<?= e(url('/billing/orders/status?code=' . urlencode((string) $pendingOrder['order_code']))) ?>">
-                <div class="panel-header">
-                    <div>
-                        <div class="tc-section-eyebrow">Chờ thanh toán</div>
-                        <h2 class="panel-title">Đơn <?= e((string) $pendingOrder['order_code']) ?> · <?= e((string) $pendingOrder['plan_name_snapshot']) ?></h2>
-                    </div>
-                    <span class="badge warning" id="pending_order_badge">Đang chờ tiền vào</span>
-                </div>
-                <div class="panel-body">
-                    <div class="admin-shell">
-                        <div class="admin-main">
-                            <div class="list">
-                                <div class="list-item">
-                                    <strong>Số tiền cần chuyển chính xác</strong>
-                                    <div style="font-size: 1.35rem; font-weight: 700; margin-top: 6px;"><?= e(fmt_vnd((int) $pendingOrder['amount_vnd'])) ?></div>
-                                    <div class="small muted" style="margin-top: 4px;">Vui lòng chuyển đúng chính xác số tiền trên (không thừa, không thiếu) để hệ thống tự động kích hoạt.</div>
-                                </div>
-                                <div class="list-item">
-                                    <strong>Nội dung chuyển khoản</strong>
-                                    <div class="inline-actions" style="margin-top: 8px; justify-content: space-between;">
-                                        <code style="font-size: 1.05rem; font-weight: 600;" id="transfer_code_text"><?= e((string) $pendingOrder['order_code']) ?></code>
-                                        <button class="button secondary sm" type="button" data-copy-text="<?= e((string) $pendingOrder['order_code']) ?>">Sao chép mã</button>
-                                    </div>
-                                </div>
-                                <div class="list-item">
-                                    <strong>Thông tin tài khoản nhận</strong>
-                                    <div class="small" style="margin-top: 8px;">
-                                        <div>Ngân hàng: <strong><?= e((string) ($settingsMap['sepay_bank_code'] ?? '')) ?></strong></div>
-                                        <div>Số tài khoản: <strong><?= e((string) ($settingsMap['sepay_account_number'] ?? '')) ?></strong>
-                                            <button class="button secondary sm" type="button" style="margin-left: 6px;" data-copy-text="<?= e((string) ($settingsMap['sepay_account_number'] ?? '')) ?>">Sao chép</button>
-                                        </div>
-                                        <?php if (!empty($settingsMap['sepay_account_name'])): ?>
-                                            <div>Chủ tài khoản: <strong><?= e((string) $settingsMap['sepay_account_name']) ?></strong></div>
-                                        <?php endif; ?>
-                                        <div class="muted" style="margin-top: 6px;">Mã QR giữ hiệu lực tới <?= e(fmt_datetime((string) $pendingOrder['expires_at'])) ?> (hỗ trợ cả chuyển khoản muộn nếu đúng mã &amp; số tiền).</div>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="actions" style="margin-top: 14px;">
-                                <form method="post" action="<?= e(url('/billing/orders/cancel')) ?>">
-                                    <?= csrf_field() ?>
-                                    <input type="hidden" name="order_id" value="<?= e((string) $pendingOrder['id']) ?>">
-                                    <button class="button secondary sm" type="submit">Hủy đơn này</button>
-                                </form>
-                            </div>
-                        </div>
-
-                        <aside class="admin-side">
-                            <div class="card" style="text-align: center;">
-                                <?php if ($pendingQrUrl !== null): ?>
-                                    <img src="<?= e($pendingQrUrl) ?>" alt="VietQR <?= e((string) $pendingOrder['order_code']) ?>" style="max-width: 260px; width: 100%; border-radius: 12px; background: #fff; padding: 8px;">
-                                <?php endif; ?>
-                                <div class="small muted" style="margin-top: 10px;" id="pending_poll_hint">Trang tự kiểm tra trạng thái thanh toán mỗi 4 giây...</div>
-                            </div>
-                        </aside>
-                    </div>
-                </div>
-            </section>
-        <?php endif; ?>
-
         <section class="panel tc-list-panel">
             <div class="panel-header">
                 <div>
@@ -192,10 +130,10 @@ $orderStatusBadge = static fn (string $status): array => match ($status) {
                             <div class="small muted" style="margin-bottom: 12px;"><?= e((string) $preview['summary_text']) ?></div>
                         <?php endif; ?>
 
-                        <form method="post" action="<?= e(url('/billing/orders')) ?>">
+                        <form method="post" action="<?= e(url('/billing/orders')) ?>" data-plan-checkout-form>
                             <?= csrf_field() ?>
                             <input type="hidden" name="plan_id" value="<?= e((string) $planId) ?>">
-                            <button class="button primary sm" type="submit">
+                            <button class="button primary sm" type="submit" data-loading-text="Đang tạo mã QR...">
                                 <?= $isCurrent ? 'Gia hạn gói này' : 'Thanh toán gói này' ?>
                             </button>
                         </form>
@@ -209,14 +147,15 @@ $orderStatusBadge = static fn (string $status): array => match ($status) {
         </section>
     <?php endif; ?>
 
-    <section class="panel tc-list-panel">
+    <section class="panel listing-panel tc-list-panel" data-live-region="billing-history-panel">
+        <script type="application/json" data-pending-orders><?= json_encode($pendingOrderPayloads, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
         <div class="panel-header">
             <div>
                 <div class="tc-section-eyebrow">Lịch sử</div>
                 <h2 class="panel-title">Đơn thanh toán của bạn</h2>
             </div>
         </div>
-        <div class="panel-body">
+        <div class="panel-body listing-body">
             <?php if ($orders === []): ?>
                 <div class="muted">Chưa có đơn thanh toán nào.</div>
             <?php else: ?>
@@ -241,6 +180,11 @@ $orderStatusBadge = static fn (string $status): array => match ($status) {
                             <?php if (!empty($order['proration_summary'])): ?>
                                 <div class="small" style="margin-top: 6px;"><?= e((string) $order['proration_summary']) ?></div>
                             <?php endif; ?>
+                            <?php if ((string) ($order['status'] ?? '') === 'pending' && $billingReady): ?>
+                                <div class="inline-actions" style="margin-top: 10px;">
+                                    <button class="button secondary sm" type="button" data-open-payment-order="<?= e((string) $order['order_code']) ?>">Xem mã QR</button>
+                                </div>
+                            <?php endif; ?>
                         </article>
                     <?php endforeach; ?>
                 </div>
@@ -253,64 +197,262 @@ $orderStatusBadge = static fn (string $status): array => match ($status) {
     </section>
 </section>
 
+<template id="billing_payment_modal_template">
+    <div class="stack" data-payment-modal-root>
+        <div class="admin-shell" style="gap: 16px;">
+            <div class="admin-main">
+                <div class="list">
+                    <div class="list-item">
+                        <strong>Số tiền cần chuyển chính xác</strong>
+                        <div style="font-size: 1.35rem; font-weight: 700; margin-top: 6px;" data-modal-amount>-</div>
+                        <div class="small muted" style="margin-top: 4px;">Vui lòng chuyển đúng chính xác số tiền trên (không thừa, không thiếu) để hệ thống tự động kích hoạt.</div>
+                    </div>
+                    <div class="list-item">
+                        <strong>Nội dung chuyển khoản</strong>
+                        <div class="inline-actions" style="margin-top: 8px; justify-content: space-between;">
+                            <code style="font-size: 1.05rem; font-weight: 600;" data-modal-order-code>-</code>
+                            <button class="button secondary sm" type="button" data-copy-btn="code">Sao chép mã</button>
+                        </div>
+                    </div>
+                    <div class="list-item">
+                        <strong>Thông tin tài khoản nhận</strong>
+                        <div class="small" style="margin-top: 8px;">
+                            <div>Ngân hàng: <strong data-modal-bank>-</strong></div>
+                            <div>Số tài khoản: <strong data-modal-account>-</strong>
+                                <button class="button secondary sm" type="button" style="margin-left: 6px;" data-copy-btn="account">Sao chép</button>
+                            </div>
+                            <div data-modal-account-name-row hidden>Chủ tài khoản: <strong data-modal-account-name>-</strong></div>
+                            <div class="muted" style="margin-top: 6px;">Mã QR giữ hiệu lực tới <span data-modal-expires>-</span> (hỗ trợ cả chuyển khoản muộn nếu đúng mã &amp; số tiền).</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="inline-actions" style="margin-top: 14px;">
+                    <form method="post" action="<?= e(url('/billing/orders/cancel')) ?>" data-modal-cancel-form>
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="order_id" value="" data-modal-order-id>
+                        <button class="button secondary sm" type="submit" data-loading-text="Đang hủy...">Hủy đơn này</button>
+                    </form>
+                    <button class="button secondary sm" type="button" data-crud-modal-close>Đóng</button>
+                </div>
+            </div>
+
+            <aside class="admin-side">
+                <div class="card" style="text-align: center;">
+                    <div style="margin-bottom: 10px;">
+                        <span class="badge warning" data-modal-status-badge>Đang chờ tiền vào</span>
+                    </div>
+                    <img src="" alt="VietQR" data-modal-qr-img style="max-width: 240px; width: 100%; border-radius: 12px; background: #fff; padding: 8px;">
+                    <div class="small muted" style="margin-top: 10px;" data-modal-poll-hint>Hệ thống tự kiểm tra trạng thái thanh toán mỗi 4 giây...</div>
+                </div>
+            </aside>
+        </div>
+    </div>
+</template>
+
 <script>
+document.addEventListener('DOMContentLoaded', () => {
 (function () {
-    document.querySelectorAll('[data-copy-text]').forEach(function (button) {
-        button.addEventListener('click', function () {
-            var text = button.getAttribute('data-copy-text') || '';
+    const template = document.getElementById('billing_payment_modal_template');
+    if (!template || !window.TeleSenderCrudModal || !window.TeleSenderApp) {
+        return;
+    }
+
+    let pendingOrders = window.TeleSenderApp.readJsonScript('[data-pending-orders]', {}) || {};
+    let activePollTimer = null;
+
+    function stopActivePolling() {
+        if (activePollTimer !== null) {
+            clearInterval(activePollTimer);
+            activePollTimer = null;
+        }
+    }
+
+    function bindCopyButton(button, getValue) {
+        if (!button) {
+            return;
+        }
+        button.addEventListener('click', () => {
+            const text = String(getValue() || '');
             if (!text || !navigator.clipboard) {
                 return;
             }
-            navigator.clipboard.writeText(text).then(function () {
-                var original = button.textContent;
+            navigator.clipboard.writeText(text).then(() => {
+                const original = button.textContent;
                 button.textContent = 'Đã chép';
-                setTimeout(function () {
+                setTimeout(() => {
                     button.textContent = original;
                 }, 1500);
             });
         });
-    });
-
-    var pendingPanel = document.getElementById('pending_payment_panel');
-    if (!pendingPanel) {
-        return;
     }
 
-    var statusUrl = pendingPanel.getAttribute('data-status-url');
-    var badge = document.getElementById('pending_order_badge');
-    var hint = document.getElementById('pending_poll_hint');
+    function openPaymentModal(order) {
+        if (!order || !order.order_code) {
+            return;
+        }
 
-    var timer = setInterval(function () {
-        fetch(statusUrl, {
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest'
+        stopActivePolling();
+
+        const fragment = template.content.cloneNode(true);
+        const wrapper = document.createElement('div');
+        wrapper.appendChild(fragment);
+
+        const root = wrapper.querySelector('[data-payment-modal-root]');
+        const amountEl = wrapper.querySelector('[data-modal-amount]');
+        const codeEl = wrapper.querySelector('[data-modal-order-code]');
+        const bankEl = wrapper.querySelector('[data-modal-bank]');
+        const accountEl = wrapper.querySelector('[data-modal-account]');
+        const accountNameRow = wrapper.querySelector('[data-modal-account-name-row]');
+        const accountNameEl = wrapper.querySelector('[data-modal-account-name]');
+        const expiresEl = wrapper.querySelector('[data-modal-expires]');
+        const qrImg = wrapper.querySelector('[data-modal-qr-img]');
+        const orderIdInput = wrapper.querySelector('[data-modal-order-id]');
+        const cancelForm = wrapper.querySelector('[data-modal-cancel-form]');
+        const statusBadge = wrapper.querySelector('[data-modal-status-badge]');
+        const pollHint = wrapper.querySelector('[data-modal-poll-hint]');
+
+        if (amountEl) amountEl.textContent = order.amount_label || '';
+        if (codeEl) codeEl.textContent = order.order_code || '';
+        if (bankEl) bankEl.textContent = order.bank_code || '';
+        if (accountEl) accountEl.textContent = order.account_number || '';
+        if (accountNameRow && accountNameEl) {
+            if (order.account_name) {
+                accountNameEl.textContent = order.account_name;
+                accountNameRow.hidden = false;
+            } else {
+                accountNameRow.hidden = true;
             }
-        })
-        .then(function (response) { return response.json(); })
-        .then(function (data) {
-            if (!data || !data.ok) {
+        }
+        if (expiresEl) expiresEl.textContent = order.expires_at_label || '';
+        if (qrImg) {
+            qrImg.src = order.qr_url || '';
+            qrImg.alt = 'VietQR ' + order.order_code;
+        }
+        if (orderIdInput) orderIdInput.value = String(order.id || '');
+
+        bindCopyButton(wrapper.querySelector('[data-copy-btn="code"]'), () => order.order_code);
+        bindCopyButton(wrapper.querySelector('[data-copy-btn="account"]'), () => order.account_number);
+
+        if (cancelForm) {
+            cancelForm.addEventListener('submit', async (event) => {
+                event.preventDefault();
+                stopActivePolling();
+                await window.TeleSenderApp.submitAjaxForm(cancelForm, {
+                    closeCrudModalOnSuccess: true,
+                    refreshRegionsOnSuccess: ['[data-live-region="billing-history-panel"]'],
+                });
+            });
+        }
+
+        window.TeleSenderCrudModal.open({
+            title: 'Thanh toán đơn ' + order.order_code,
+            description: order.plan_name_snapshot || 'Quét mã VietQR để thanh toán tự động',
+            size: 'lg',
+            content: wrapper,
+        });
+
+        if (order.status_url && root) {
+            activePollTimer = setInterval(() => {
+                if (!document.body.contains(root)) {
+                    stopActivePolling();
+                    return;
+                }
+                fetch(order.status_url, {
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                })
+                .then((response) => response.json())
+                .then((data) => {
+                    if (!data || !data.ok) {
+                        return;
+                    }
+                    if (data.status === 'paid') {
+                        stopActivePolling();
+                        if (statusBadge) {
+                            statusBadge.className = 'badge success';
+                            statusBadge.textContent = 'Đã thanh toán';
+                        }
+                        if (pollHint) {
+                            pollHint.textContent = 'Thanh toán thành công! Đang chuyển về trang chủ...';
+                        }
+                        setTimeout(() => {
+                            window.location.href = data.redirect || '/';
+                        }, 1200);
+                    } else if (data.status === 'expired' && statusBadge && pollHint) {
+                        statusBadge.className = 'badge danger';
+                        statusBadge.textContent = 'Quá hạn QR';
+                        pollHint.textContent = 'Mã QR đã quá hạn giữ. Nếu bạn đã chuyển khoản đúng mã và số tiền, hệ thống vẫn tự kích hoạt khi nhận webhook.';
+                    }
+                })
+                .catch(() => {});
+            }, 4000);
+        }
+    }
+
+    document.addEventListener('submit', async (event) => {
+        const form = event.target instanceof Element ? event.target.closest('[data-plan-checkout-form]') : null;
+        if (!form) {
+            return;
+        }
+        event.preventDefault();
+
+        const submitBtn = form.querySelector('button[type="submit"]');
+        const originalText = submitBtn ? submitBtn.textContent : '';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = submitBtn.getAttribute('data-loading-text') || 'Đang tạo đơn...';
+        }
+
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST',
+                body: new FormData(form),
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            });
+            const data = await response.json();
+            if (!response.ok || !data || !data.ok || !data.order) {
+                window.TeleSenderApp.showFlash('error', (data && data.message) || 'Không thể tạo đơn thanh toán.');
                 return;
             }
-            if (data.status === 'paid') {
-                clearInterval(timer);
-                if (badge) {
-                    badge.className = 'badge success';
-                    badge.textContent = 'Đã thanh toán';
-                }
-                if (hint) {
-                    hint.textContent = 'Thanh toán thành công! Đang chuyển về trang chủ...';
-                }
-                setTimeout(function () {
-                    window.location.href = data.redirect || '/';
-                }, 1200);
-            } else if (data.status === 'expired' && badge && hint) {
-                badge.className = 'badge danger';
-                badge.textContent = 'Quá hạn QR';
-                hint.textContent = 'Mã QR đã quá hạn giữ. Nếu bạn đã chuyển khoản đúng mã và số tiền, hệ thống vẫn tự kích hoạt khi nhận webhook.';
+
+            pendingOrders[String(data.order.order_code)] = data.order;
+            openPaymentModal(data.order);
+
+            if (typeof window.TeleSenderApp.refreshRegions === 'function') {
+                window.TeleSenderApp.refreshRegions(['[data-live-region="billing-history-panel"]']);
             }
-        })
-        .catch(function () {});
-    }, 4000);
+        } catch (error) {
+            window.TeleSenderApp.showFlash('error', 'Không thể kết nối máy chủ để tạo đơn thanh toán.');
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = originalText;
+            }
+        }
+    });
+
+    document.addEventListener('click', (event) => {
+        const button = event.target instanceof Element ? event.target.closest('[data-open-payment-order]') : null;
+        if (!button) {
+            return;
+        }
+        const code = button.getAttribute('data-open-payment-order') || '';
+        const order = pendingOrders[code] || null;
+        if (!order) {
+            window.TeleSenderApp.showFlash('error', 'Không tìm thấy thông tin đơn thanh toán.');
+            return;
+        }
+        openPaymentModal(order);
+    });
+
+    document.addEventListener('app:regions:refreshed', () => {
+        pendingOrders = window.TeleSenderApp.readJsonScript('[data-pending-orders]', {}) || {};
+    });
 })();
+});
 </script>
