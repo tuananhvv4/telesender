@@ -17,6 +17,7 @@ use App\Controllers\SepayWebhookController;
 use App\Controllers\SuperAdminBillingController;
 use App\Controllers\SuperAdminController;
 use App\Controllers\SuperAdminInboxController;
+use App\Controllers\SuperAdminMigrationController;
 use App\Controllers\SystemController;
 use App\Controllers\TelegramAccountController;
 use App\Controllers\TelegramGroupController;
@@ -131,6 +132,8 @@ $router->post('/admin/settings', [SuperAdminController::class, 'updateSettings']
 $router->get('/admin/safety', [SuperAdminController::class, 'safety'], ['auth', 'super_admin']);
 $router->post('/admin/safety/mode', [SuperAdminController::class, 'changeAccountSafetyMode'], ['auth', 'super_admin']);
 $router->get('/admin/workers', [WorkerController::class, 'index'], ['auth', 'super_admin']);
+$router->get('/admin/migrations', [SuperAdminMigrationController::class, 'index'], ['auth', 'super_admin']);
+$router->post('/admin/migrations/run', [SuperAdminMigrationController::class, 'run'], ['auth', 'super_admin']);
 
 $router->get('/admin/inbox', [SuperAdminInboxController::class, 'index'], ['auth', 'super_admin']);
 $router->get('/admin/inbox/accounts', [SuperAdminInboxController::class, 'accounts'], ['auth', 'super_admin']);

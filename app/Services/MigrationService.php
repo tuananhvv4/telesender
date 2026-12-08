@@ -133,6 +133,54 @@ class MigrationService
         ];
     }
 
+    public function pendingCount(): int
+    {
+        $migrations = $this->loadMigrations();
+
+        try {
+            $rows = $this->pdo->query('SELECT version FROM migrations')->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Throwable) {
+            return count($migrations);
+        }
+
+        $aliases = $this->versionAliases($migrations);
+        $executed = [];
+
+        foreach ($rows as $row) {
+            $rawVersion = (string) ($row['version'] ?? '');
+            if ($rawVersion === '') {
+                continue;
+            }
+
+            $executed[$rawVersion] = true;
+            if (isset($aliases[$rawVersion])) {
+                $executed[$aliases[$rawVersion]] = true;
+            }
+        }
+
+        $pending = 0;
+        foreach ($migrations as $migration) {
+            if (!isset($executed[$migration->version])) {
+                $pending++;
+            }
+        }
+
+        return $pending;
+    }
+
+    public function hasVersion(string $version): bool
+    {
+        $version = trim($version);
+        if ($version === '') {
+            return false;
+        }
+
+        $migrations = $this->loadMigrations();
+        $aliases = $this->versionAliases($migrations);
+
+        return isset($aliases[$version]);
+    }
+
     private function ensureTable(): void
     {
         $this->pdo->exec(

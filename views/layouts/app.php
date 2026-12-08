@@ -57,6 +57,14 @@ try {
 } catch (Throwable) {
     $notificationUnreadCount = 0;
 }
+$pendingMigrationsCount = 0;
+if ($isSuperAdmin) {
+    try {
+        $pendingMigrationsCount = (new App\Services\MigrationService(app()->db()->pdo()))->pendingCount();
+    } catch (Throwable) {
+        $pendingMigrationsCount = 0;
+    }
+}
 
 if ($isSuperAdmin) {
     $subscriptionBadgeClass = 'info';
@@ -189,6 +197,10 @@ if ($isSuperAdmin) {
                     <a class="nav-link <?= is_active_path('/admin/workers') ? 'active' : '' ?>" href="<?= e(url('/admin/workers')) ?>" title="Theo dõi worker">
                         <span class="nav-icon" aria-hidden="true"><i class="fa-solid fa-gears"></i></span>
                         <span class="nav-text">Worker</span>
+                    </a>
+                    <a class="nav-link <?= is_active_path('/admin/migrations') ? 'active' : '' ?>" href="<?= e(url('/admin/migrations')) ?>" title="Migration database">
+                        <span class="nav-icon" aria-hidden="true"><i class="fa-solid fa-database"></i></span>
+                        <span class="nav-text">Migration<?= $pendingMigrationsCount > 0 ? ' (' . e((string) $pendingMigrationsCount) . ')' : '' ?></span>
                     </a>
                     </nav>
                 <?php endif; ?>

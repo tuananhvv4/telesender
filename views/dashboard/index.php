@@ -2,9 +2,19 @@
 $dashboardStats = (array) ($stats ?? []);
 $dashboardLogs = (array) ($recentLogs ?? []);
 $dashboardSchedules = (array) ($nextSchedules ?? []);
-$completedMigrations = count(array_filter((array) ($migrationReport['items'] ?? []), static fn (array $migration): bool => !empty($migration['executed'])));
-$totalMigrations = count((array) ($migrationReport['items'] ?? []));
+$allMigrations = (array) ($migrationReport['items'] ?? []);
+$pendingMigrations = array_values(array_filter($allMigrations, static fn (array $migration): bool => empty($migration['executed'])));
+$executedMigrations = array_values(array_filter($allMigrations, static fn (array $migration): bool => !empty($migration['executed'])));
+$completedMigrations = count($executedMigrations);
+$totalMigrations = count($allMigrations);
+$pendingCount = count($pendingMigrations);
 $migrationProgress = $totalMigrations > 0 ? (int) round(($completedMigrations / $totalMigrations) * 100) : 0;
+$firstPendingVersion = (string) ($pendingMigrations[0]['version'] ?? '');
+$pendingOrderByVersion = [];
+foreach ($pendingMigrations as $index => $pendingMigration) {
+    $pendingOrderByVersion[(string) ($pendingMigration['version'] ?? '')] = $index + 1;
+}
+$dashboardMigrations = array_merge($pendingMigrations, array_reverse($executedMigrations));
 ?>
 
 <section class="stack page-shell page-dashboard">
@@ -64,12 +74,110 @@ $migrationProgress = $totalMigrations > 0 ? (int) round(($completedMigrations / 
             </section>
 
             <aside class="dashboard-side-stack">
-                <section class="card dashboard-health-card"><div class="dashboard-card-heading"><div><div class="tc-section-eyebrow">Database</div><h2 class="section-title">Trạng thái migration</h2></div><span class="dashboard-health-score"><?= e((string) $migrationProgress) ?>%</span></div><div class="dashboard-progress" role="progressbar" aria-label="Tiến độ migration" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= e((string) $migrationProgress) ?>"><span style="width: <?= e((string) $migrationProgress) ?>%"></span></div><div class="dashboard-health-meta"><span><strong><?= e((string) $completedMigrations) ?></strong> đã chạy</span><span><strong><?= e((string) max(0, $totalMigrations - $completedMigrations)) ?></strong> chờ chạy</span></div></section>
-                <section class="card dashboard-shortcuts-card"><div class="dashboard-card-heading"><div><div class="tc-section-eyebrow">Truy cập nhanh</div><h2 class="section-title">Công cụ quản trị</h2></div></div><nav class="dashboard-shortcuts" aria-label="Công cụ quản trị"><a href="<?= e(url('/admin/inbox')) ?>"><span><i class="fa-regular fa-comments" aria-hidden="true"></i></span><div><strong>Hội thoại</strong><small>Kiểm tra inbox Telegram</small></div><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a><a href="<?= e(url('/admin/safety')) ?>"><span><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span><div><strong>Giám sát an toàn</strong><small>Usage và circuit breaker</small></div><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a><a href="<?= e(url('/admin/settings')) ?>"><span><i class="fa-solid fa-sliders" aria-hidden="true"></i></span><div><strong>Cấu hình</strong><small>Thiết lập toàn hệ thống</small></div><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a></nav></section>
+                <section class="card dashboard-health-card">
+                    <div class="dashboard-card-heading"><div><div class="tc-section-eyebrow">Database</div><h2 class="section-title">Trạng thái migration</h2></div><span class="dashboard-health-score"><?= e((string) $migrationProgress) ?>%</span></div>
+                    <div class="dashboard-progress" role="progressbar" aria-label="Tiến độ migration" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= e((string) $migrationProgress) ?>"><span style="width: <?= e((string) $migrationProgress) ?>%"></span></div>
+                    <div class="dashboard-health-meta"><span><strong><?= e((string) $completedMigrations) ?></strong> đã chạy</span><span><strong><?= e((string) $pendingCount) ?></strong> chờ chạy</span></div>
+                    <div class="dashboard-health-actions">
+                        <?php if ($pendingCount > 0): ?>
+                            <form
+                                method="post"
+                                action="<?= e(url('/admin/migrations/run')) ?>"
+                                data-ajax-form
+                                data-ajax-confirm-title="Chạy tất cả migration đang chờ?"
+                                data-ajax-confirm-message="Hệ thống sẽ thực thi tuần tự <?= e((string) $pendingCount) ?> migration đang chờ (bắt đầu từ v<?= e($firstPendingVersion) ?>). Tiếp tục?"
+                                data-ajax-confirm-text="Chạy ngay"
+                                data-ajax-confirm-class="primary"
+                            >
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="return_to" value="/">
+                                <button class="button primary sm" type="submit" data-loading-text="Đang chạy...">Chạy <?= e((string) $pendingCount) ?> migration chờ</button>
+                            </form>
+                        <?php endif; ?>
+                        <a class="button secondary sm" href="<?= e(url('/admin/migrations')) ?>">Quản lý migration</a>
+                    </div>
+                </section>
+                <section class="card dashboard-shortcuts-card"><div class="dashboard-card-heading"><div><div class="tc-section-eyebrow">Truy cập nhanh</div><h2 class="section-title">Công cụ quản trị</h2></div></div><nav class="dashboard-shortcuts" aria-label="Công cụ quản trị"><a href="<?= e(url('/admin/inbox')) ?>"><span><i class="fa-regular fa-comments" aria-hidden="true"></i></span><div><strong>Hội thoại</strong><small>Kiểm tra inbox Telegram</small></div><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a><a href="<?= e(url('/admin/safety')) ?>"><span><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span><div><strong>Giám sát an toàn</strong><small>Usage và circuit breaker</small></div><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a><a href="<?= e(url('/admin/settings')) ?>"><span><i class="fa-solid fa-sliders" aria-hidden="true"></i></span><div><strong>Cấu hình</strong><small>Thiết lập toàn hệ thống</small></div><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a><a href="<?= e(url('/admin/migrations')) ?>"><span><i class="fa-solid fa-database" aria-hidden="true"></i></span><div><strong>Migration</strong><small>Chạy và theo dõi phiên bản DB</small></div><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a></nav></section>
             </aside>
         </div>
 
-        <section class="panel dashboard-system-panel"><div class="panel-header dashboard-panel-heading"><div><div class="tc-section-eyebrow">Hệ thống</div><h2 class="panel-title">Endpoint và migration</h2></div><span class="badge info"><?= e((string) $totalMigrations) ?> phiên bản</span></div><div class="dashboard-system-grid"><div class="dashboard-endpoint-stack"><article class="dashboard-endpoint-card"><span class="dashboard-endpoint-icon"><i class="fa-solid fa-rotate" aria-hidden="true"></i></span><div><span class="dashboard-kv-label">Cron gửi tin</span><div class="dashboard-code mono"><?= e((string) ($systemEndpoints['cron'] ?? '')) ?></div></div></article><article class="dashboard-endpoint-card"><span class="dashboard-endpoint-icon"><i class="fa-solid fa-database" aria-hidden="true"></i></span><div><span class="dashboard-kv-label">Migrate base</span><div class="dashboard-code mono"><?= e((string) ($systemEndpoints['migrate_base'] ?? '')) ?></div></div></article></div><div class="dashboard-migration-list dashboard-migration-list-compact" tabindex="0" aria-label="Danh sách migration, có thể cuộn"><?php foreach (($migrationReport['items'] ?? []) as $migration): ?><article class="dashboard-migration-item"><div class="dashboard-migration-status <?= !empty($migration['executed']) ? 'success' : 'warning' ?>"><i class="fa-solid <?= !empty($migration['executed']) ? 'fa-check' : 'fa-clock' ?>" aria-hidden="true"></i></div><div class="dashboard-migration-copy"><div><span class="mono">v<?= e((string) $migration['version']) ?></span><strong><?= e((string) $migration['name']) ?></strong></div><small><?= !empty($migration['executed_at']) ? e(fmt_datetime((string) $migration['executed_at'])) : 'Chưa thực thi' ?></small></div><span class="badge <?= !empty($migration['executed']) ? 'success' : 'warning' ?>"><?= !empty($migration['executed']) ? 'Đã chạy' : 'Chờ chạy' ?></span></article><?php endforeach; ?><?php if (empty($migrationReport['items'])): ?><div class="dashboard-empty-state compact">Không tìm thấy migration nào.</div><?php endif; ?></div></div></section>
+        <section class="panel dashboard-system-panel">
+            <div class="panel-header dashboard-panel-heading">
+                <div><div class="tc-section-eyebrow">Hệ thống</div><h2 class="panel-title">Endpoint và migration</h2></div>
+                <div class="dashboard-system-actions">
+                    <span class="badge info"><?= e((string) $totalMigrations) ?> phiên bản</span>
+                    <?php if ($pendingCount > 0): ?>
+                        <form
+                            method="post"
+                            action="<?= e(url('/admin/migrations/run')) ?>"
+                            data-ajax-form
+                            data-ajax-confirm-title="Chạy tất cả migration đang chờ?"
+                            data-ajax-confirm-message="Hệ thống sẽ thực thi tuần tự <?= e((string) $pendingCount) ?> migration đang chờ (bắt đầu từ v<?= e($firstPendingVersion) ?>). Tiếp tục?"
+                            data-ajax-confirm-text="Chạy ngay"
+                            data-ajax-confirm-class="primary"
+                        >
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="return_to" value="/">
+                            <button class="button primary sm" type="submit" data-loading-text="Đang chạy...">Chạy chờ (<?= e((string) $pendingCount) ?>)</button>
+                        </form>
+                    <?php endif; ?>
+                    <a class="dashboard-text-link" href="<?= e(url('/admin/migrations')) ?>">Trang migration <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                </div>
+            </div>
+            <div class="dashboard-system-grid">
+                <div class="dashboard-endpoint-stack">
+                    <article class="dashboard-endpoint-card"><span class="dashboard-endpoint-icon"><i class="fa-solid fa-rotate" aria-hidden="true"></i></span><div><span class="dashboard-kv-label">Cron gửi tin</span><div class="dashboard-code mono"><?= e((string) ($systemEndpoints['cron'] ?? '')) ?></div></div></article>
+                    <article class="dashboard-endpoint-card"><span class="dashboard-endpoint-icon"><i class="fa-solid fa-database" aria-hidden="true"></i></span><div><span class="dashboard-kv-label">Migrate base</span><div class="dashboard-code mono"><?= e((string) ($systemEndpoints['migrate_base'] ?? '')) ?></div></div></article>
+                </div>
+                <div class="dashboard-migration-list dashboard-migration-list-compact" tabindex="0" aria-label="Danh sách migration, có thể cuộn">
+                    <?php foreach ($dashboardMigrations as $migration): ?>
+                        <?php
+                        $migVer = (string) ($migration['version'] ?? '');
+                        $migName = (string) ($migration['name'] ?? '');
+                        $migExecuted = !empty($migration['executed']);
+                        ?>
+                        <article class="dashboard-migration-item">
+                            <div class="dashboard-migration-status <?= $migExecuted ? 'success' : 'warning' ?>"><i class="fa-solid <?= $migExecuted ? 'fa-check' : 'fa-clock' ?>" aria-hidden="true"></i></div>
+                            <div class="dashboard-migration-copy">
+                                <div><span class="mono">v<?= e($migVer) ?></span><strong><?= e($migName) ?></strong></div>
+                                <small><?= !empty($migration['executed_at']) ? e(fmt_datetime((string) $migration['executed_at'])) : 'Chưa thực thi' ?></small>
+                            </div>
+                            <?php if ($migExecuted): ?>
+                                <span class="badge success">Đã chạy</span>
+                            <?php else: ?>
+                                <?php
+                                $order = (int) ($pendingOrderByVersion[$migVer] ?? 1);
+                                $confirmMessage = $order === 1
+                                    ? "Hệ thống sẽ chạy migration v{$migVer} ({$migName}). Tiếp tục?"
+                                    : "Hệ thống sẽ chạy tuần tự {$order} migration đang chờ từ v{$firstPendingVersion} đến v{$migVer} ({$migName}). Tiếp tục?";
+                                $buttonLabel = $order === 1 ? 'Chạy' : 'Chạy đến v' . $migVer;
+                                ?>
+                                <div class="dashboard-migration-actions">
+                                    <span class="badge warning">Chờ chạy</span>
+                                    <form
+                                        method="post"
+                                        action="<?= e(url('/admin/migrations/run')) ?>"
+                                        data-ajax-form
+                                        data-ajax-confirm-title="Xác nhận chạy migration"
+                                        data-ajax-confirm-message="<?= e($confirmMessage) ?>"
+                                        data-ajax-confirm-text="Chạy ngay"
+                                        data-ajax-confirm-class="primary"
+                                    >
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="return_to" value="/">
+                                        <input type="hidden" name="version" value="<?= e($migVer) ?>">
+                                        <button class="button primary sm" type="submit" data-loading-text="Đang chạy..."><?= e($buttonLabel) ?></button>
+                                    </form>
+                                </div>
+                            <?php endif; ?>
+                        </article>
+                    <?php endforeach; ?>
+                    <?php if ($dashboardMigrations === []): ?>
+                        <div class="dashboard-empty-state compact">Không tìm thấy migration nào.</div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </section>
     <?php else: ?>
         <div class="dashboard-metric-grid" aria-label="Tổng quan tài nguyên">
             <?php
