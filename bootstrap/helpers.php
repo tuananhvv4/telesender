@@ -525,3 +525,10 @@ if (!function_exists('pagination_per_page')) {
         return $requested;
     }
 }
+
+if (!function_exists('fmt_vnd')) {
+    function fmt_vnd(int|float|string $amount): string
+    {
+        return number_format((int) round((float) $amount), 0, ',', '.') . ' đ';
+    }
+}

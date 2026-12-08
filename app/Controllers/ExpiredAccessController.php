@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Controller;
 use App\Core\Request;
 use App\Models\SystemSetting;
+use App\Services\BillingService;
 
 class ExpiredAccessController extends Controller
 {
@@ -26,10 +27,14 @@ class ExpiredAccessController extends Controller
             redirect('/');
         }
 
+        $settingsMap = $this->settings->resolvedMap();
+        $billing = new BillingService(app()->db());
+
         $this->render('expired', [
             'title' => 'Hết hạn sử dụng',
-            'settings' => $this->settings->resolvedMap(),
+            'settings' => $settingsMap,
             'user' => $user,
+            'canSelfRenew' => $billing->isBillingReady($settingsMap) && $billing->canUserSelfPay($user),
         ], 'guest');
     }
 }

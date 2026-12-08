@@ -147,6 +147,12 @@ if ($isSuperAdmin) {
                     <span class="nav-icon" aria-hidden="true"><i class="fa-regular fa-bell"></i></span>
                     <span class="nav-text">Thông báo<?= $notificationUnreadCount > 0 ? ' (' . e((string) $notificationUnreadCount) . ')' : '' ?></span>
                 </a>
+                <?php if (!$isSuperAdmin): ?>
+                    <a class="nav-link <?= is_active_path('/billing') ? 'active' : '' ?>" href="<?= e(url('/billing')) ?>" title="Gia hạn gói">
+                        <span class="nav-icon" aria-hidden="true"><i class="fa-solid fa-credit-card"></i></span>
+                        <span class="nav-text">Gia hạn gói</span>
+                    </a>
+                <?php endif; ?>
                 </nav>
 
                 <?php if ($isSuperAdmin): ?>
@@ -163,6 +169,14 @@ if ($isSuperAdmin) {
                     <a class="nav-link <?= is_active_path('/admin/subscriptions') ? 'active' : '' ?>" href="<?= e(url('/admin/subscriptions')) ?>" title="Hạn sử dụng">
                         <span class="nav-icon" aria-hidden="true"><i class="fa-regular fa-hourglass-half"></i></span>
                         <span class="nav-text">Hạn sử dụng</span>
+                    </a>
+                    <a class="nav-link <?= is_active_path('/admin/plans') ? 'active' : '' ?>" href="<?= e(url('/admin/plans')) ?>" title="Gói dịch vụ">
+                        <span class="nav-icon" aria-hidden="true"><i class="fa-solid fa-cubes"></i></span>
+                        <span class="nav-text">Gói dịch vụ</span>
+                    </a>
+                    <a class="nav-link <?= is_active_path('/admin/payments') ? 'active' : '' ?>" href="<?= e(url('/admin/payments')) ?>" title="Thanh toán SePay">
+                        <span class="nav-icon" aria-hidden="true"><i class="fa-solid fa-money-check-dollar"></i></span>
+                        <span class="nav-text">Thanh toán SePay</span>
                     </a>
                     <a class="nav-link <?= is_active_path('/admin/settings') ? 'active' : '' ?>" href="<?= e(url('/admin/settings')) ?>" title="Cấu hình hệ thống">
                         <span class="nav-icon" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>
@@ -187,7 +201,11 @@ if ($isSuperAdmin) {
                         <strong><?= e($userName) ?></strong>
                         <div class="small muted"><?= e($userEmail) ?></div>
                         <div class="sidebar-user-meta">
-                            <span class="badge <?= e($subscriptionBadgeClass) ?>"><?= e($subscriptionBadgeText) ?></span>
+                            <?php if ($isSuperAdmin): ?>
+                                <span class="badge <?= e($subscriptionBadgeClass) ?>"><?= e($subscriptionBadgeText) ?></span>
+                            <?php else: ?>
+                                <a class="badge <?= e($subscriptionBadgeClass) ?>" href="<?= e(url('/billing')) ?>" style="text-decoration:none;"><?= e($subscriptionBadgeText) ?></a>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 $settings = $settings ?? [];
 $user = $user ?? [];
+$canSelfRenew = (bool) ($canSelfRenew ?? false);
 $supportName = trim((string) ($settings['support_contact_name'] ?? ''));
 $supportValue = trim((string) ($settings['support_contact_value'] ?? ''));
 $supportExtra = trim((string) ($settings['support_contact_extra'] ?? ''));
@@ -44,8 +45,13 @@ $supportHref = support_contact_href($supportValue);
         <?php endif; ?>
     </div>
 
-    <form method="post" action="<?= e(url('/logout')) ?>">
-        <?= csrf_field() ?>
-        <button class="button primary" type="submit">Đăng xuất</button>
-    </form>
+    <div class="inline-actions" style="flex-wrap: wrap;">
+        <?php if ($canSelfRenew): ?>
+            <a class="button primary" href="<?= e(url('/billing')) ?>">Tự gia hạn gói ngay</a>
+        <?php endif; ?>
+        <form method="post" action="<?= e(url('/logout')) ?>">
+            <?= csrf_field() ?>
+            <button class="button <?= $canSelfRenew ? 'secondary' : 'primary' ?>" type="submit">Đăng xuất</button>
+        </form>
+    </div>
 </section>

@@ -175,7 +175,7 @@ class SuperAdminController extends Controller
 
             return [
                 'delta_label' => ($deltaDays > 0 ? '+' : '') . $deltaDays . ' ngày',
-                'actor_name' => (string) ($adjustment['actor_name'] ?? 'Super admin'),
+                'actor_name' => (string) ($adjustment['actor_name'] ?? (($adjustment['source'] ?? 'manual') === 'sepay' ? 'Tự thanh toán (SePay)' : 'Super admin')),
                 'created_at_label' => fmt_datetime((string) ($adjustment['created_at'] ?? '')),
                 'new_expires_at_label' => !empty($adjustment['new_expires_at'])
                     ? fmt_datetime((string) $adjustment['new_expires_at'])
@@ -290,7 +290,7 @@ class SuperAdminController extends Controller
 
             return [
                 'delta_label' => ($deltaDays > 0 ? '+' : '') . $deltaDays . ' ngày',
-                'actor_name' => (string) ($adjustment['actor_name'] ?? 'Super admin'),
+                'actor_name' => (string) ($adjustment['actor_name'] ?? (($adjustment['source'] ?? 'manual') === 'sepay' ? 'Tự thanh toán (SePay)' : 'Super admin')),
                 'created_at_label' => fmt_datetime((string) ($adjustment['created_at'] ?? '')),
                 'note' => (string) ($adjustment['note'] ?? ''),
                 'previous_expires_at_label' => !empty($adjustment['previous_expires_at'])
@@ -347,10 +347,36 @@ class SuperAdminController extends Controller
             'safety_circuit_breaker_window_minutes' => trim((string) $request->input('safety_circuit_breaker_window_minutes')),
             'safety_circuit_breaker_cooldown_minutes' => trim((string) $request->input('safety_circuit_breaker_cooldown_minutes')),
             'safety_audit_retention_days' => '30',
+            'billing_enabled' => $request->input('billing_enabled') ? '1' : '0',
+            'sepay_bank_code' => strtoupper(trim((string) $request->input('sepay_bank_code'))),
+            'sepay_account_number' => preg_replace('/\s+/', '', trim((string) $request->input('sepay_account_number'))) ?? '',
+            'sepay_account_name' => trim((string) $request->input('sepay_account_name')),
+            'sepay_order_prefix' => strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', trim((string) $request->input('sepay_order_prefix', 'TS')))) ?: 'TS',
+            'billing_order_ttl_minutes' => trim((string) $request->input('billing_order_ttl_minutes', '30')),
+            'sepay_webhook_api_key' => trim((string) $request->input('sepay_webhook_api_key')),
         ];
 
         if ($payload['expired_notice_title'] === '' || $payload['expired_notice_message'] === '') {
             $this->redirectWith('/admin/settings', error: 'Tiêu đề và nội dung hết hạn là bắt buộc.');
+        }
+
+        if (
+            filter_var($payload['billing_order_ttl_minutes'], FILTER_VALIDATE_INT) === false
+            || (int) $payload['billing_order_ttl_minutes'] < 5
+            || (int) $payload['billing_order_ttl_minutes'] > 1440
+        ) {
+            $this->redirectWith('/admin/settings', error: 'Thời gian giữ đơn thanh toán phải từ 5 đến 1440 phút.');
+        }
+
+        if ($payload['billing_enabled'] === '1' && ($payload['sepay_bank_code'] === '' || $payload['sepay_account_number'] === '')) {
+            $this->redirectWith('/admin/settings', error: 'Khi bật tự thanh toán, cần nhập Mã ngân hàng và Số tài khoản nhận tiền.');
+        }
+
+        $effectiveWebhookKey = $payload['sepay_webhook_api_key'] !== ''
+            ? $payload['sepay_webhook_api_key']
+            : trim((string) config('services.sepay.webhook_api_key', ''));
+        if ($payload['billing_enabled'] === '1' && $effectiveWebhookKey === '') {
+            $this->redirectWith('/admin/settings', error: 'Khi bật tự thanh toán, cần nhập SePay Webhook API Key (hoặc cấu hình SEPAY_WEBHOOK_API_KEY trong .env).');
         }
 
         $numericKeys = [

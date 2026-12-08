@@ -34,7 +34,7 @@ class Router
 
         $this->runMiddleware($route['middleware']);
 
-        if ($method === 'POST') {
+        if ($method === 'POST' && !in_array('no_csrf', $route['middleware'], true)) {
             $this->verifyCsrf($request);
         }
 

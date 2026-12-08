@@ -109,6 +109,95 @@ $footerText = trim((string) ($settingsMap['footer_text'] ?? ''));
                         <div class="small muted" style="margin-top:8px;">Tín hiệu spam/rate limit rõ ràng từ Telegram sẽ mở breaker ngay; ngưỡng lỗi chỉ dùng làm cơ chế dự phòng. Audit và thông báo được lưu 30 ngày.</div>
                     </div>
 
+                    <?php
+                    $dbSepayKey = trim((string) ($settingsMap['sepay_webhook_api_key'] ?? ''));
+                    $envSepayKey = trim((string) config('services.sepay.webhook_api_key', ''));
+                    $hasSepayKey = $dbSepayKey !== '' || $envSepayKey !== '';
+                    ?>
+                    <div class="list-item">
+                        <div class="builder-block-head">
+                            <div>
+                                <strong>Thanh toán tự động (SePay Webhook)</strong>
+                                <div class="small muted">Cho phép admin con tự tạo đơn VietQR và tự động cộng hạn mức / gia hạn gói khi tiền vào.</div>
+                            </div>
+                            <span class="badge <?= $hasSepayKey ? 'success' : 'warning' ?>">
+                                <?= $dbSepayKey !== '' ? 'Đã thiết lập API Key' : ($envSepayKey !== '' ? 'Đang dùng key từ .env' : 'Chưa có Webhook API Key') ?>
+                            </span>
+                        </div>
+
+                        <label class="chip" style="margin-top:12px;display:inline-flex;align-items:center;gap:8px;">
+                            <input type="checkbox" name="billing_enabled" value="1" <?= (string) ($settingsMap['billing_enabled'] ?? '0') === '1' ? 'checked' : '' ?>>
+                            Bật tính năng tự thanh toán gói cho admin con
+                        </label>
+
+                        <div class="admin-form-grid" style="margin-top:16px;">
+                            <div class="field">
+                                <label for="sepay_bank_code">Mã ngân hàng (VietQR / SePay)</label>
+                                <input class="input" id="sepay_bank_code" type="text" name="sepay_bank_code" value="<?= e((string) ($settingsMap['sepay_bank_code'] ?? '')) ?>" placeholder="Ví dụ: MB, VCB, ACB, TCB, BIDV">
+                            </div>
+                            <div class="field">
+                                <label for="sepay_account_number">Số tài khoản nhận tiền</label>
+                                <input class="input" id="sepay_account_number" type="text" name="sepay_account_number" value="<?= e((string) ($settingsMap['sepay_account_number'] ?? '')) ?>" placeholder="Ví dụ: 0123456789">
+                            </div>
+                            <div class="field">
+                                <label for="sepay_account_name">Tên chủ tài khoản</label>
+                                <input class="input" id="sepay_account_name" type="text" name="sepay_account_name" value="<?= e((string) ($settingsMap['sepay_account_name'] ?? '')) ?>" placeholder="NGUYEN VAN A">
+                            </div>
+                            <div class="field">
+                                <label for="sepay_order_prefix">Tiền tố mã đơn (Payment Code)</label>
+                                <input class="input" id="sepay_order_prefix" type="text" name="sepay_order_prefix" value="<?= e((string) ($settingsMap['sepay_order_prefix'] ?? 'TS')) ?>" placeholder="TS">
+                            </div>
+                            <div class="field">
+                                <label for="billing_order_ttl_minutes">Thời gian giữ mã QR (phút)</label>
+                                <input class="input" id="billing_order_ttl_minutes" type="number" min="5" max="1440" name="billing_order_ttl_minutes" value="<?= e((string) ($settingsMap['billing_order_ttl_minutes'] ?? '30')) ?>" required>
+                            </div>
+                            <div class="field">
+                                <label>Webhook URL (dán vào SePay)</label>
+                                <input class="input" type="text" value="<?= e(url('/webhooks/sepay')) ?>" readonly onclick="this.select()">
+                            </div>
+                        </div>
+
+                        <div class="field" style="margin-top:12px;">
+                            <label for="sepay_webhook_api_key">SePay Webhook API Key (để trống nếu muốn dùng từ .env)</label>
+                            <div class="inline-actions" style="gap:8px;align-items:center;">
+                                <input class="input" id="sepay_webhook_api_key" type="password" name="sepay_webhook_api_key" value="<?= e($dbSepayKey) ?>" placeholder="Nhập chuỗi bí mật khớp với API Key trên SePay Dashboard" autocomplete="off">
+                                <button class="button secondary sm" type="button" data-toggle-sepay-key>Hiện</button>
+                                <button class="button secondary sm" type="button" data-generate-sepay-key>Tạo ngẫu nhiên</button>
+                            </div>
+                        </div>
+                        <div class="small muted" style="margin-top:8px;">Trong SePay Dashboard, chọn xác thực kiểu <strong>API Key</strong> với giá trị khớp chuỗi ở trên (hoặc <code>SEPAY_WEBHOOK_API_KEY</code> trong <code>.env</code>). Hệ thống chỉ tự kích hoạt khi chuyển đúng chính xác số tiền của đơn (hỗ trợ cả chuyển khoản muộn).</div>
+                    </div>
+
+                    <script>
+                    (function () {
+                        var input = document.getElementById('sepay_webhook_api_key');
+                        var toggleBtn = document.querySelector('[data-toggle-sepay-key]');
+                        var genBtn = document.querySelector('[data-generate-sepay-key]');
+                        if (!input) {
+                            return;
+                        }
+                        if (toggleBtn) {
+                            toggleBtn.addEventListener('click', function () {
+                                var isPassword = input.type === 'password';
+                                input.type = isPassword ? 'text' : 'password';
+                                toggleBtn.textContent = isPassword ? 'Ẩn' : 'Hiện';
+                            });
+                        }
+                        if (genBtn && window.crypto && window.crypto.getRandomValues) {
+                            genBtn.addEventListener('click', function () {
+                                var bytes = new Uint8Array(24);
+                                window.crypto.getRandomValues(bytes);
+                                var hex = Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+                                input.value = 'sp_' + hex;
+                                input.type = 'text';
+                                if (toggleBtn) {
+                                    toggleBtn.textContent = 'Ẩn';
+                                }
+                            });
+                        }
+                    })();
+                    </script>
+
                     <div class="actions">
                         <button class="button primary" type="submit">Lưu cấu hình</button>
                     </div>

@@ -20,6 +20,7 @@
     "lint": "find app bin bootstrap config public routes tests -name '*.php' -print0 | xargs -0 -n1 php -l",
     "test": [
       "@php tests/account_soft_delete_smoke.php",
+      "@php tests/billing_sepay_smoke.php",
       "@php tests/feature_extensions_smoke.php",
       "@php tests/safety_policy_smoke.php",
       "@php tests/saved_message_snapshot_smoke.php",

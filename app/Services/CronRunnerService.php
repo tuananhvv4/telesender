@@ -97,5 +97,11 @@ class CronRunnerService
         $policy->cleanupExpired();
         (new NotificationService($this->db))->cleanupExpired($policy->auditRetentionDays());
         $monitor->cleanupExpired();
+
+        try {
+            (new \App\Models\PaymentOrder())->expireOverduePending();
+        } catch (Throwable) {
+            // Ignore when migration 28 has not been applied yet.
+        }
     }
 }

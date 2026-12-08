@@ -59,6 +59,13 @@ class SystemSetting extends Model
             'safety_circuit_breaker_window_minutes' => '15',
             'safety_circuit_breaker_cooldown_minutes' => '180',
             'safety_audit_retention_days' => '30',
+            'billing_enabled' => '0',
+            'sepay_bank_code' => '',
+            'sepay_account_number' => '',
+            'sepay_account_name' => '',
+            'sepay_order_prefix' => 'TS',
+            'billing_order_ttl_minutes' => '30',
+            'sepay_webhook_api_key' => '',
         ];
     }
 

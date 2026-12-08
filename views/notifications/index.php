@@ -13,19 +13,34 @@
             <?php foreach ($notifications as $notification): ?>
                 <?php
                 $severity = (string) ($notification['severity'] ?? 'warning');
-                $badge = $severity === 'critical' ? 'danger' : ($severity === 'info' ? 'info' : 'warning');
+                $badge = match ($severity) {
+                    'critical' => 'danger',
+                    'success' => 'success',
+                    'info' => 'info',
+                    default => 'warning',
+                };
+                $severityLabel = match ($severity) {
+                    'critical' => 'Khẩn cấp',
+                    'success' => 'Thành công',
+                    'info' => 'Thông tin',
+                    default => 'Cảnh báo',
+                };
                 $isUnread = empty($notification['read_at']);
+                $isBillingNotification = str_starts_with((string) ($notification['type'] ?? ''), 'billing_');
+                $messageText = $isBillingNotification
+                    ? (string) $notification['message']
+                    : dispatch_error_message((string) $notification['message']);
                 ?>
                 <article class="list-item tc-notification-row <?= $isUnread ? 'is-unread' : '' ?>">
                     <div class="builder-block-head">
                         <div>
-                            <span class="badge <?= e($badge) ?>"><?= e($severity === 'critical' ? 'Khẩn cấp' : 'Cảnh báo') ?></span>
+                            <span class="badge <?= e($badge) ?>"><?= e($severityLabel) ?></span>
                             <?php if ($isUnread): ?><span class="badge info">Chưa đọc</span><?php endif; ?>
                             <strong style="margin-left:8px;"><?= e((string) $notification['title']) ?></strong>
                         </div>
                         <span class="small muted"><?= e(fmt_datetime((string) $notification['created_at'])) ?></span>
                     </div>
-                    <div style="margin-top:8px;"><?= e(dispatch_error_message((string) $notification['message'])) ?></div>
+                    <div style="margin-top:8px;"><?= e($messageText) ?></div>
                     <?php if (!empty($notification['account_name'])): ?>
                         <div class="small muted" style="margin-top:6px;">Account: <?= e((string) $notification['account_name']) ?></div>
                     <?php endif; ?>

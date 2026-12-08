@@ -6,16 +6,42 @@ namespace App\Core;
 
 class Request
 {
+    private ?string $rawBodyCache = null;
+
     public function __construct(
         private readonly array $get,
         private readonly array $post,
-        private readonly array $server
+        private readonly array $server,
+        ?string $rawBody = null
     ) {
+        $this->rawBodyCache = $rawBody;
     }
 
     public static function capture(): self
     {
         return new self($_GET, $_POST, $_SERVER);
+    }
+
+    public function rawBody(): string
+    {
+        if ($this->rawBodyCache !== null) {
+            return $this->rawBodyCache;
+        }
+
+        $raw = file_get_contents('php://input');
+        $this->rawBodyCache = is_string($raw) ? $raw : '';
+        return $this->rawBodyCache;
+    }
+
+    public function json(): array
+    {
+        $raw = trim($this->rawBody());
+        if ($raw === '') {
+            return [];
+        }
+
+        $decoded = json_decode($raw, true);
+        return is_array($decoded) ? $decoded : [];
     }
 
     public function method(): string

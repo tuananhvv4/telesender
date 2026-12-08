@@ -11,4 +11,7 @@ return [
         'cron' => env('CRON_TOKEN'),
         'migrate' => env('MIGRATE_TOKEN'),
     ],
+    'sepay' => [
+        'webhook_api_key' => env('SEPAY_WEBHOOK_API_KEY', ''),
+    ],
 ];

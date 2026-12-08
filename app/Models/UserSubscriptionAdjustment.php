@@ -16,6 +16,8 @@ class UserSubscriptionAdjustment extends Model
         'previous_expires_at',
         'new_expires_at',
         'note',
+        'source',
+        'payment_order_id',
         'created_at',
         'updated_at',
     ];
@@ -25,7 +27,7 @@ class UserSubscriptionAdjustment extends Model
         return $this->db()->fetchAll(
             'SELECT usa.*, actor.name AS actor_name
              FROM user_subscription_adjustments usa
-             INNER JOIN users actor ON actor.id = usa.actor_user_id
+             LEFT JOIN users actor ON actor.id = usa.actor_user_id
              WHERE usa.target_user_id = :user_id
              ORDER BY usa.id DESC
              LIMIT ' . (int) $limit,

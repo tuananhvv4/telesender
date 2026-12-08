@@ -248,7 +248,6 @@ foreach ($templates as $template) {
                             <div class="template-emoji-popover-head">
                                 <div>
                                     <strong>Premium Emoji</strong>
-                                    <span>Chèn icon tại vị trí con trỏ</span>
                                 </div>
                                 <div class="inline-actions">
                                     <a class="template-emoji-manage-link" href="<?= e(url('/custom-emojis')) ?>">Quản lý</a>
@@ -813,7 +812,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const items = filteredEmojiLibrary();
 
             if (items.length === 0) {
-                emojiGrid.innerHTML = '<div class="muted small">Không có custom emoji nào khớp với bộ lọc hiện tại.</div>';
+                emojiGrid.innerHTML = '<div class="template-emoji-empty muted small" style="grid-column: 1 / -1;">Không có custom emoji nào khớp với bộ lọc hiện tại.</div>';
                 return;
             }
 
@@ -822,9 +821,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     class="template-emoji-tile"
                     type="button"
                     data-emoji-slug="${escapeHtml(String(emoji.slug))}"
+                    title="${escapeHtml(String(emoji.name))}"
+                    aria-label="${escapeHtml(String(emoji.name))}"
                 >
                     ${emojiVisualMarkup(emoji, 'template-emoji-symbol')}
-                    <span class="template-emoji-name">${escapeHtml(String(emoji.name))}</span>
                 </button>
             `).join('');
 

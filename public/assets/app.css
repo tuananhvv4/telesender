@@ -3326,8 +3326,8 @@ body.sidebar-collapsed .sidebar-logout {
   width: min(430px, calc(100% - 16px));
   max-height: min(520px, 66vh);
   display: grid;
-  gap: 11px;
-  padding: 14px;
+  gap: 8px;
+  padding: 12px;
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -3383,8 +3383,9 @@ body.sidebar-collapsed .sidebar-logout {
 }
 
 .template-emoji-search {
-  min-height: 40px;
-  padding: 9px 11px;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 0.84rem;
 }
 
 .template-emoji-filters {
@@ -3392,10 +3393,11 @@ body.sidebar-collapsed .sidebar-logout {
 }
 
 .template-emoji-popover .template-emoji-grid {
-  max-height: 286px;
+  max-height: 310px;
   padding-right: 3px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  align-content: start;
 }
 
 .template-emoji-empty {
@@ -3590,18 +3592,18 @@ body.sidebar-collapsed .sidebar-logout {
 
 .template-emoji-grid {
   display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 5px;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
 }
 
 .template-emoji-tile {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: inline-grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
   min-width: 0;
-  text-align: left;
-  padding: 9px 10px;
-  border-radius: 10px;
+  padding: 3px;
+  border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface-strong);
   color: var(--foreground);
@@ -3616,23 +3618,23 @@ body.sidebar-collapsed .sidebar-logout {
 }
 
 .template-emoji-symbol {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   display: inline-grid;
   place-items: center;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface-muted-3);
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
   font-size: 1.25rem;
   line-height: 1;
   flex: 0 0 auto;
 }
 
 .template-emoji-symbol .custom-emoji-image {
-  inset: 2px;
-  width: calc(100% - 4px);
-  height: calc(100% - 4px);
+  inset: 1px;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
 }
 
 .template-emoji-name {
@@ -6831,7 +6833,7 @@ tbody tr:hover {
 
   .template-emoji-popover .template-emoji-grid {
     max-height: min(42vh, 340px);
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
   }
 
   .template-editor-emoji-toggle span {

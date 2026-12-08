@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Controllers\AuthController;
+use App\Controllers\BillingController;
 use App\Controllers\CustomEmojiController;
 use App\Controllers\DashboardController;
 use App\Controllers\ExpiredAccessController;
@@ -12,6 +13,8 @@ use App\Controllers\MessageTemplateController;
 use App\Controllers\NotificationController;
 use App\Controllers\PresetController;
 use App\Controllers\ScheduleController;
+use App\Controllers\SepayWebhookController;
+use App\Controllers\SuperAdminBillingController;
 use App\Controllers\SuperAdminController;
 use App\Controllers\SuperAdminInboxController;
 use App\Controllers\SystemController;
@@ -28,6 +31,7 @@ $router->get('/system/asset-version', [SystemController::class, 'assetVersion'])
 $router->get('/cron/run', [SystemController::class, 'cron']);
 $router->get('/cron/inbox-sync', [SystemController::class, 'inboxCron']);
 $router->get('/system/migrate', [SystemController::class, 'migrate']);
+$router->post('/webhooks/sepay', [SepayWebhookController::class, 'handle'], ['no_csrf']);
 
 $router->get('/login', [AuthController::class, 'showLogin'], ['guest']);
 $router->post('/login', [AuthController::class, 'login'], ['guest']);
@@ -36,6 +40,10 @@ $router->post('/register', [AuthController::class, 'register'], ['guest']);
 
 $router->get('/', [DashboardController::class, 'index'], ['auth', 'subscription_active']);
 $router->get('/expired', [ExpiredAccessController::class, 'show'], ['auth']);
+$router->get('/billing', [BillingController::class, 'index'], ['auth']);
+$router->post('/billing/orders', [BillingController::class, 'createOrder'], ['auth']);
+$router->get('/billing/orders/status', [BillingController::class, 'orderStatus'], ['auth']);
+$router->post('/billing/orders/cancel', [BillingController::class, 'cancelOrder'], ['auth']);
 $router->post('/logout', [AuthController::class, 'logout'], ['auth']);
 $router->post('/presets/starter-kit', [PresetController::class, 'installStarterKit'], ['auth', 'subscription_active']);
 
@@ -112,6 +120,12 @@ $router->post('/admin/users/limits', [SuperAdminController::class, 'updateLimits
 $router->get('/admin/subscriptions', [SuperAdminController::class, 'subscriptions'], ['auth', 'super_admin']);
 $router->get('/admin/subscriptions/details', [SuperAdminController::class, 'subscriptionDetails'], ['auth', 'super_admin']);
 $router->post('/admin/subscriptions/adjust', [SuperAdminController::class, 'adjustSubscription'], ['auth', 'super_admin']);
+$router->get('/admin/plans', [SuperAdminBillingController::class, 'plans'], ['auth', 'super_admin']);
+$router->post('/admin/plans', [SuperAdminBillingController::class, 'storePlan'], ['auth', 'super_admin']);
+$router->post('/admin/plans/update', [SuperAdminBillingController::class, 'updatePlan'], ['auth', 'super_admin']);
+$router->post('/admin/plans/toggle', [SuperAdminBillingController::class, 'togglePlan'], ['auth', 'super_admin']);
+$router->get('/admin/payments', [SuperAdminBillingController::class, 'payments'], ['auth', 'super_admin']);
+$router->post('/admin/payments/approve', [SuperAdminBillingController::class, 'approveOrderManually'], ['auth', 'super_admin']);
 $router->get('/admin/settings', [SuperAdminController::class, 'settings'], ['auth', 'super_admin']);
 $router->post('/admin/settings', [SuperAdminController::class, 'updateSettings'], ['auth', 'super_admin']);
 $router->get('/admin/safety', [SuperAdminController::class, 'safety'], ['auth', 'super_admin']);
